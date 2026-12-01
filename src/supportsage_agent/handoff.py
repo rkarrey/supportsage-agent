@@ -7,6 +7,7 @@ mutating the state. Missing or oddly typed state keys fall back to defaults.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from pydantic import BaseModel
@@ -71,6 +72,16 @@ def _customer(ticket: dict, account: dict) -> dict:
     return customer
 
 
+def _score(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        score = float(value)
+    except OverflowError:
+        return None
+    return score if math.isfinite(score) else None
+
+
 def _evidence(raw: Any) -> list[dict]:
     best: dict[str, float | None] = {}  # insertion order = first appearance
     for item in _list(raw):
@@ -80,10 +91,7 @@ def _evidence(raw: Any) -> list[dict]:
         if sid is None:
             continue
         score = item.get("rerank_score")
-        if isinstance(score, bool) or not isinstance(score, (int, float)):
-            score = None
-        else:
-            score = float(score)
+        score = _score(score)
         if sid not in best or (score is not None and (best[sid] is None or score > best[sid])):
             best[sid] = score
     return [{"source_id": sid, "rerank_score": score} for sid, score in best.items()]
@@ -119,6 +127,8 @@ def build_packet(state: dict, reason: str, low_confidence: bool) -> HandoffPacke
     ticket = _dict(state.get("ticket"))
     account = _dict(state.get("account"))
     guess = _text(state.get("best_guess"))
+    while guess is not None and guess.startswith(LOW_CONF_PREFIX.strip()):
+        guess = _text(guess[len(LOW_CONF_PREFIX.strip()):])
     if guess is None:
         recommendation = NO_GUESS
     elif low_confidence:

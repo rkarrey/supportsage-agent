@@ -187,3 +187,32 @@ def test_outcome_note_truncated(tmp_path):
     out = record_outcome(p, audit, "guess_wrong", "n" * 900)
     assert len(out.outcome["note"]) == 500
     assert len(audit.read()[0]["note"]) == 500
+
+
+def test_low_confidence_prefix_is_idempotent_and_iff_flag():
+    pre = "LOW CONFIDENCE: Refund it."
+    assert build_packet(_state(best_guess=pre), "r", True).recommendation == pre
+    assert build_packet(_state(best_guess=pre), "r", False).recommendation == "Refund it."
+    assert build_packet(_state(best_guess="Refund it."), "r", True).recommendation == pre
+    assert build_packet(_state(best_guess="LOW CONFIDENCE: "), "r", True).recommendation == NO_REC
+    assert build_packet(_state(best_guess=None), "r", True).recommendation == NO_REC
+
+
+def _scores(*scores):
+    ev = [{"source_id": "a", "rerank_score": s} for s in scores]
+    return build_packet(_state(evidence=ev), "r", False)
+
+
+def test_nan_score_does_not_poison_dedupe():
+    nan = float("nan")
+    assert _scores(nan, 0.8).evidence == [{"source_id": "a", "rerank_score": 0.8}]
+    assert _scores(0.8, nan).evidence == [{"source_id": "a", "rerank_score": 0.8}]
+    assert _scores(nan).evidence == [{"source_id": "a", "rerank_score": None}]
+
+
+def test_inf_and_huge_scores_become_none_and_json_is_strict():
+    assert _scores(float("inf")).evidence[0]["rerank_score"] is None
+    assert _scores(float("-inf")).evidence[0]["rerank_score"] is None
+    assert _scores(10**400).evidence[0]["rerank_score"] is None
+    text = _scores(float("nan"), float("inf")).model_dump_json()
+    assert "NaN" not in text and "Infinity" not in text
