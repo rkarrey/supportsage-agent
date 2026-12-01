@@ -93,7 +93,7 @@ uv run pytest -m live            # the live tests that call the Nebius API
 uv run python eval/run_agent_eval.py            # the 24-ticket evaluation (needs the index and the API, about 6 minutes in my run)
 ```
 
-The last offline run gave 454 passed, 2 deselected. `uv run python scripts/check_secrets.py` checks the tracked files and git history for committed keys and prints `clean` when nothing is found.
+The last offline run gave 468 passed, 2 deselected. `uv run python scripts/check_secrets.py` checks the tracked files and git history for committed keys and prints `clean` when nothing is found.
 
 ## Evaluation results
 
