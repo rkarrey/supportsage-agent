@@ -1,0 +1,82 @@
+"""Shared harness for the approval tests (Task 11): scripted model, stub retriever, in-process tools."""
+
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+
+from langchain_core.messages import AIMessage, ToolMessage
+
+from supportsage_agent.agent import Decision, Ticket, build_agent, resume_ticket, run_ticket
+from supportsage_agent.toolbox import ToolBox
+from tests.fakes import ScriptedChatModel, agent_env, tool_call
+
+TICKET = Ticket(ticket_id="TCK-9001", customer_id="CUST-1001", text="I was charged twice this month. Can you help?")
+THREAD = "thread-approval"
+NO_FACTS = {"facts": []}
+PAYLOAD_KEYS = {"tool", "args", "draft", "sources", "risk_reason", "tier"}
+
+APPROVE = Decision(action="approve")
+
+
+class SleepRecorder:
+    def __init__(self):
+        self.sleeps: list[float] = []
+
+    async def __call__(self, s: float) -> None:
+        self.sleeps.append(s)
+
+
+def search(call_id="s1", query="duplicate charge refund"):
+    return tool_call("search_kb", call_id, query=query)
+
+
+def reply(call_id="w1", text="We have refunded the duplicate charge."):
+    return tool_call("send_reply", call_id, text=text)
+
+
+@asynccontextmanager
+async def harness(
+    tmp_path, script, *, batches=([1.5, -0.5],), structured=None, checkpointer=None, sleep=None, ticket=TICKET,
+    toolbox_cls=ToolBox,
+):
+    async with agent_env(tmp_path, [list(b) for b in batches], toolbox_cls=toolbox_cls) as env:
+        model = ScriptedChatModel(script, [NO_FACTS] * 3 if structured is None else structured)
+        graph = build_agent(
+            env.settings, model, env.tools, env.memory, env.control, env.audit,
+            checkpointer if checkpointer is not None else env.checkpointer, sleep=sleep or SleepRecorder(),
+        )
+        config = {"configurable": {"thread_id": THREAD}}
+
+        async def state():
+            return (await graph.aget_state(config)).values
+
+        async def interrupts():
+            return (await graph.aget_state(config)).interrupts
+
+        yield SimpleNamespace(
+            env=env,
+            graph=graph,
+            model=model,
+            run=lambda: run_ticket(graph, ticket, THREAD, env.settings),
+            resume=lambda d: resume_ticket(graph, THREAD, d, env.settings),
+            state=state,
+            interrupts=interrupts,
+            events=lambda: env.audit.read(),
+        )
+
+
+def events_of(events, kind):
+    return [e for e in events if e["type"] == kind]
+
+
+def assert_messages_valid(state):
+    """Every tool call has exactly one ToolMessage, and every ToolMessage answers a tool call."""
+    call_ids = [c["id"] for m in state["messages"] if isinstance(m, AIMessage) for c in m.tool_calls]
+    answered = [m.tool_call_id for m in state["messages"] if isinstance(m, ToolMessage)]
+    assert sorted(call_ids) == sorted(answered)
+    assert len(set(call_ids)) == len(call_ids)
+
+
+def tool_message(state, call_id) -> ToolMessage:
+    found = [m for m in state["messages"] if isinstance(m, ToolMessage) and m.tool_call_id == call_id]
+    assert len(found) == 1
+    return found[0]

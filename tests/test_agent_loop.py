@@ -61,11 +61,13 @@ def test_agent_searches_then_proposes_reply_and_pauses_for_approval(tmp_path):
     pending = out.result.pending
     assert pending["tool"] == "send_reply"
     assert pending["args"] == {"text": "We have refunded the duplicate charge."}
-    assert pending["call_id"] == "w1"
     assert pending["draft"] == "We have refunded the duplicate charge."
     assert pending["tier"] == 2
-    assert pending["idempotency_key"] and isinstance(pending["idempotency_key"], str)
     assert pending["risk_reason"]
+    # the card (Task 11 interrupt payload) omits the call id and key; the state keeps them for execution
+    assert out.state["pending"]["call_id"] == "w1"
+    key = out.state["pending"]["idempotency_key"]
+    assert key and isinstance(key, str)
     assert out.state["search_count"] == 1
     assert out.state["best_rerank"] == 1.2
     assert out.state["evidence"] == [
@@ -243,7 +245,7 @@ def test_every_tool_call_gets_one_tool_message_with_two_writes(tmp_path):
     ]
     out = run(tmp_path, script, batches=[[1.0]])
     assert out.result.status == "awaiting_approval"
-    assert out.result.pending["call_id"] == "w1"
+    assert out.state["pending"]["call_id"] == "w1"
     ids = tool_message_ids(out.state)
     assert ids.count("s1") == 1 and ids.count("w2") == 1
     # the pending write gets its ToolMessage when it is approved or rejected (Task 11)

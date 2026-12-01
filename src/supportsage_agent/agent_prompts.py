@@ -26,9 +26,9 @@ SEARCH_CAP_MESSAGE = (
 NOT_RUN_MESSAGE = "Not run: {why}"
 
 MEMORY_PROMPT = """Extract new short facts about this customer worth remembering for future tickets.
-Allowed kinds:
+Allowed kind:
 - preference: a preference the customer stated (for example a contact channel or language).
-- refund_issued: a refund that was actually issued on this ticket, with amount and date.
+Refunds are recorded separately; do not list them.
 Each fact is one line under 200 characters. Return an empty list when there is nothing new.
 Do not include ids, secrets or anything the customer did not state."""
 

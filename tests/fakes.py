@@ -119,12 +119,15 @@ class AgentEnv:
 
 
 @asynccontextmanager
-async def agent_env(tmp_path: Path, batches: list[list[Any]] | None = None):
-    """Tmp Settings, a ToolBox on a stub retriever, in-process tools and an in-memory checkpointer."""
+async def agent_env(tmp_path: Path, batches: list[list[Any]] | None = None, toolbox_cls: type[ToolBox] = ToolBox):
+    """Tmp Settings, a ToolBox on a stub retriever, in-process tools and an in-memory checkpointer.
+
+    `toolbox_cls` lets a test substitute a ToolBox subclass (for example one whose write fails).
+    """
     settings = make_settings(tmp_path)
     audit = AuditLog(settings.audit_path)
     retriever = StubRetriever(batches)
-    box = ToolBox(settings, retriever, audit)
+    box = toolbox_cls(settings, retriever, audit)
     memory = CustomerMemory(settings.memory_db, recall_limit=settings.memory_recall, ttl_days=settings.memory_ttl_days)
     control = ControlFlags(settings.state_db)
     async with open_tools(settings, in_process=True, toolbox=box) as tools:
