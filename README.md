@@ -54,10 +54,10 @@ Then fill in `.env` (never commit it):
 | Variable | Needed | Meaning |
 |---|---|---|
 | `NEBIUS_API_KEY` | yes | Nebius Token Factory key |
-| `NEBIUS_BASE_URL` | no (has a default) | OpenAI-compatible endpoint, default `https://api.tokenfactory.nebius.com/v1/` |
+| `NEBIUS_BASE_URL` | yes (prefilled) | OpenAI-compatible endpoint; `.env.example` already holds the default `https://api.tokenfactory.nebius.com/v1/`. Do not leave it empty |
 | `CHAT_MODEL` | yes | chat model; I used `Qwen/Qwen3-30B-A3B-Instruct-2507` |
 | `EMBEDDING_MODEL` | yes | embedding model; Week 2 used Qwen3-Embedding-8B (use the exact id your Nebius account lists) |
-| `JUDGE_MODEL` | no | faithfulness judge for the evaluation, default `deepseek-ai/DeepSeek-V4.1-Flash-1017` |
+| `JUDGE_MODEL` | no | faithfulness judge for the evaluation. Leave the line commented out to use the default `deepseek-ai/DeepSeek-V4.1-Flash-1017`; an empty value would override the default with nothing |
 | `PRICE_IN_PER_MTOK`, `PRICE_OUT_PER_MTOK` | optional | token prices in USD per million tokens. If left empty, cost shows as $0 and the evaluation reports tokens instead of a cost |
 | `SUPPORTSAGE_FAIL_GET_ACCOUNT` | optional | set to `1` to make `get_account` fail on demand (used in the demo) |
 

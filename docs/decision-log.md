@@ -157,3 +157,27 @@
 - **Judge context includes the customer's message** (fixed after a one-ticket live smoke run, before the headline run). The judge marked a correct password-reset reply unfaithful because "your link expired" came from the customer's own message, which the judge had not been given.
 - **Round 2: the system prompt states today's date.** The first live run showed the agent guessing whether refund windows had passed, because the prompt had no date. `system_prompt(memories, today=None)` now adds "Today's date is YYYY-MM-DD (UTC)." after the rules. The `agent` node calls `self.today()` on each turn (default: the real UTC date), and `build_agent(..., today=callable)` can inject it for tests. The date is only in the transient prompt, never in state or stored messages. Nothing else in the prompt or graph changed. `AgentService` and the eval runner use the default.
 - **Round 2: the report compares runs; the judge sees the date.** `run_agent_eval.py --compare LABEL=PATH --label ... --limitations FILE` writes one side-by-side table of the same measures for every run, each run's failed tickets, and the known dataset limitations (`data/eval_agent/known_limitations.md`). Run 1's files were kept as `eval/results/agent_eval_run1.*`. After run 2, the judge context also gets the UTC date the agent's prompt stated, because the judge had marked date-based reasoning as unsupported. There was no third run.
+
+## 2026-11-30: Task 16 documentation and submission prep
+
+- **LangSmith tracing was left out** (user decision). No tracing code, no `LANGSMITH_*` settings and no tracing docs; the README and project document say so in one line. The unused `tracing` optional extra in `pyproject.toml` was left alone to avoid touching the lockfile.
+- **`scripts/check_secrets.py`** scans git-tracked files (all files outside a git repo) for a tracked `.env` or `.env.*` file other than `.env.example`, an API-key variable assigned a real-looking value, JWT-like tokens, `sk-` prefixed keys, and a `.env` ever added in git history. Findings show path and line, never the value. Its first run flagged two fake keys in older tests (`sk-` literals); they are now built by string concatenation, and the scan is clean.
+- **`.env.example` lists every variable the code reads.** `NEBIUS_BASE_URL` is prefilled and `JUDGE_MODEL` is commented out, because the code treats an empty value as set (it would override the default with nothing).
+- **Demo script is honest about model variance:** each item has a fallback line, and the failure-flag and MCP-Inspector items say what was not run live.
+
+## Decisions at a glance
+
+- One tool-calling agent (no router or multiple agents), built as a custom LangGraph `StateGraph`.
+- Six tools: three reads (`search_kb`, `get_account`, `get_ticket_history`) and three writes (`send_reply`, `create_ticket`, `issue_refund`), all served by one MCP server over stdio and started by the app.
+- Every write needs human approval (approve, edit, reject), bound to its card by an `approval_id`; one approver for refunds; a refund over $200 is escalated, never proposed.
+- The code, not the model, fills customer and ticket ids and creates idempotency keys; writes are at-most-once inside one process.
+- Escalation on weak evidence (best rerank score below -3.0), a down tool after two retries, the step limit of 25, two invalid calls, a refund over the limit or the pause switch; the handoff packet has seven fields and the reviewer records an outcome.
+- Memory is local (SQLite store): three fact kinds, five most recent facts recalled, 180-day expiry; refund facts are written by code.
+- Checkpointer in SQLite for pause and resume; the pause flag has its own SQLite file and fails closed.
+- Supervisor page shows four signals over the last 20 finished tickets and only warns.
+- Caches are in memory (search 24 h, reads 60 s); cost and latency come from the audit log, with prices as optional config.
+- The chat model stayed `Qwen/Qwen3-30B-A3B-Instruct-2507` (tool-calling spike 10 of 10; MCP-in-graph spike passed).
+- The real model answers in plain text first, so one bounded nudge was added; a warm-up search runs after the app starts.
+- The system prompt states today's UTC date (added after evaluation run 1).
+- Evaluation: 24 new tickets, scored by code, scripted approver, judge for faithfulness only. Run 1: 18/24 (0.75); run 2: 17/24 (0.71); the 0.80 bar was not met. 0 unapproved writes and 0 memory leaks in both runs.
+- LangSmith tracing skipped; no GitHub repo created by the build.
