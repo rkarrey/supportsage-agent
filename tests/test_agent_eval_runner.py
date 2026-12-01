@@ -117,3 +117,25 @@ def test_a_ticket_that_crashes_is_recorded_as_failed_and_the_run_continues(tmp_p
     assert second["scores"]["completed"] is True
     assert out["summary"]["success_rate"] == 0.5
 
+
+
+def test_comparison_report_shows_both_runs_failures_and_limitations(tmp_path):
+    common = dict(base_settings=fast_settings(tmp_path), retriever=SourceRetriever(), out_dir=tmp_path / "results",
+                  judge=None, timeout_s=60, log=lambda *_: None)
+    def broken_first(t):
+        if t["id"] == "EV-01":
+            raise RuntimeError("model could not be built")
+        return ScriptedChatModel(SCRIPTS[t["id"]], [NO_FACTS] * 4)
+
+    first = run_eval(TICKETS[:2], work_dir=tmp_path / "w1", model_factory=broken_first, **common)
+    run_eval(TICKETS[:2], work_dir=tmp_path / "w2",
+             model_factory=lambda t: ScriptedChatModel(SCRIPTS[t["id"]], [NO_FACTS] * 4),
+             compare=[("Run 1 (before)", first["summary"])], label="Run 2 (after)",
+             limitations="- EV-08 claims a refund window that has passed.", **common)
+    md = (tmp_path / "results" / "agent_eval.md").read_text(encoding="utf-8")
+    assert "| Measure | Run 1 (before) | Run 2 (after) |" in md
+    assert "Headline: **Run 2 (after)**" in md and "meets the 0.80 bar" in md
+    assert "1/2 = 0.50 (not met)" in md and "2/2 = 1.00 (met)" in md
+    assert "### Failed tickets: Run 1 (before)" in md and "- EV-01 (kb_answer)" in md
+    assert "## Known dataset limitations" in md and "EV-08 claims" in md
+    assert "## Details: Run 2 (after)" in md and "Limitation: the approver is a script" in md

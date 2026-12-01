@@ -35,7 +35,7 @@ from supportsage_agent.audit import AuditLog  # noqa: E402
 from supportsage_agent.memory import CustomerMemory  # noqa: E402
 from supportsage_agent.service import AgentService  # noqa: E402
 
-from eval.report import failure_reason, markdown, summarize  # noqa: E402
+from eval.report import comparison_markdown, failure_reason, markdown, summarize  # noqa: E402
 from eval.scoring import extract_run, score_ticket  # noqa: E402
 
 DATASET = ROOT / "data" / "eval_agent" / "tickets.jsonl"
@@ -193,7 +193,8 @@ def rate(judge: Judge | None, ticket: dict, run: dict) -> tuple[bool | None, str
 
 def run_eval(tickets: list[dict], *, base_settings, retriever, work_dir: Path, out_dir: Path, model_factory=None,
              judge: Judge | None = None, timeout_s: float = 240.0, log: Callable[[str], Any] = lambda m: print(m, flush=True),
-             meta: dict | None = None) -> dict:
+             meta: dict | None = None, compare: list[tuple[str, dict]] | None = None, label: str = "this run",
+             limitations: str = "") -> dict:
     rows = []
     for i, ticket in enumerate(tickets, 1):
         log(f"[{i}/{len(tickets)}] {ticket['id']} {ticket['kind']} ...")
@@ -225,8 +226,38 @@ def run_eval(tickets: list[dict], *, base_settings, retriever, work_dir: Path, o
     (out_dir / "agent_eval.json").write_text(
         json.dumps({"meta": meta, "summary": summary, "tickets": rows}, indent=2, ensure_ascii=False, default=str),
         encoding="utf-8")
-    (out_dir / "agent_eval.md").write_text(markdown(summary, rows, meta), encoding="utf-8")
+    (out_dir / "agent_eval.md").write_text(report_text(summary, rows, meta, compare, label, limitations), encoding="utf-8")
     return {"summary": summary, "tickets": rows}
+
+
+def report_text(summary: dict, rows: list[dict], meta: dict, compare, label: str, limitations: str) -> str:
+    """The markdown file: this run's report, preceded by a side-by-side table when earlier runs are given."""
+    detail = markdown(summary, rows, meta)
+    if not compare:
+        return detail if not limitations.strip() else f"{detail}\n## Known dataset limitations\n\n{limitations.strip()}\n"
+    verdict = "meets" if summary["meets_bar"] else "is below"
+    head = [
+        "# SupportSage agent evaluation",
+        "",
+        f"Headline: **{label}** (the current code). Its success rate, {summary['usable']}/{summary['tickets']} = "
+        f"{summary['success_rate']:.2f}, {verdict} the 0.80 bar. Earlier runs are kept for comparison; the dataset, "
+        "expectations, approver and scoring are the same in every run.",
+        "",
+        "## Runs side by side",
+        "",
+        comparison_markdown([*compare, (label, summary)], limitations),
+        f"## Details: {label}",
+    ]
+    return "\n".join(head) + "\n" + detail.split("\n", 1)[1]
+
+
+def load_compare(specs: list[str]) -> list[tuple[str, dict]]:
+    """`LABEL=PATH` pairs of earlier result files."""
+    out = []
+    for spec in specs:
+        name, _, path = spec.partition("=")
+        out.append((name, json.loads(Path(path).read_text(encoding="utf-8"))["summary"]))
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -235,6 +266,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", default="", help="comma-separated ticket ids, e.g. EV-03,EV-07")
     parser.add_argument("--no-judge", action="store_true")
     parser.add_argument("--timeout", type=float, default=240.0, help="seconds per ticket")
+    parser.add_argument("--compare", action="append", default=[], help="LABEL=PATH of an earlier agent_eval json")
+    parser.add_argument("--label", default="this run", help="this run's label in the comparison table")
+    parser.add_argument("--limitations", default="", help="markdown file listing known dataset limitations")
     args = parser.parse_args(argv)
 
     from supportsage_agent.config import get_settings
@@ -244,6 +278,8 @@ def main(argv: list[str] | None = None) -> int:
     if settings.missing():
         print(f"missing settings: {', '.join(settings.missing())}", file=sys.stderr)
         return 2
+    compare = load_compare(args.compare)
+    limitations = Path(args.limitations).read_text(encoding="utf-8") if args.limitations else ""
     tickets = load_tickets()
     if args.only:
         wanted = {x.strip() for x in args.only.split(",") if x.strip()}
@@ -260,7 +296,8 @@ def main(argv: list[str] | None = None) -> int:
         out = run_eval(tickets, base_settings=settings, retriever=retriever, work_dir=work,
                        out_dir=settings.results_dir, judge=judge, timeout_s=args.timeout,
                        meta={"chat_model": settings.chat_model,
-                             "judge": "off" if judge is None else f"`{settings.judge_model}`"})
+                             "judge": "off" if judge is None else f"`{settings.judge_model}`"},
+                       compare=compare, label=args.label, limitations=limitations)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     s = out["summary"]

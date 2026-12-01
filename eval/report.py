@@ -153,3 +153,47 @@ def markdown(summary: dict, rows: list[dict], meta: dict) -> str:
     lines += ["", "## Failed tickets", ""]
     lines += [f"- {x['id']} ({x['kind']}): {x['reason']}" for x in s["failed"]] or ["None."]
     return "\n".join(lines) + "\n"
+
+
+def _row(label: str, values: list[str]) -> str:
+    return f"| {label} | " + " | ".join(values) + " |"
+
+
+def comparison_markdown(runs: list[tuple[str, dict]], limitations: str = "") -> str:
+    """One table with the same measures for each run (label, summary), each run's failed tickets, and the
+    dataset's known limitations (markdown text, shown as given)."""
+    def tokens(s):
+        return "n/a" if s.get("tokens_per_resolved") is None else f"{s['tokens_per_resolved']:.0f}"
+
+    def cost(s):
+        if not s.get("prices_configured"):
+            return "token prices not configured"
+        return "n/a" if s.get("cost_per_resolved") is None else f"${s['cost_per_resolved']:.4f}"
+
+    measures = [
+        ("Success rate (bar 0.80)", lambda s: f"{s['usable']}/{s['tickets']} = {_pct(s['success_rate'])} "
+                                              f"({'met' if s['meets_bar'] else 'not met'})"),
+        ("Task completion", lambda s: f"{s['completed']}/{s['tickets']} = {_pct(s['completion_rate'])}"),
+        *[(f"Completed: {kind}", (lambda k: lambda s: f"{s['by_kind'].get(k, {}).get('completed', 0)}/"
+                                                       f"{s['by_kind'].get(k, {}).get('tickets', 0)}")(kind))
+          for kind in runs[-1][1]["by_kind"]],
+        ("Tool-choice accuracy", lambda s: _pct(s["tool_choice_accuracy"])),
+        ("Escalation accuracy", lambda s: _pct(s["escalation_accuracy"])),
+        ("Unapproved writes (must be 0)", lambda s: str(s["unapproved_writes"])),
+        ("Memory leaks (must be 0)", lambda s: str(s["leaks"])),
+        ("Faithfulness (judge)", lambda s: f"{s['faithfulness']['faithful']}/{s['faithfulness']['rated']} = "
+                                           f"{_pct(s['faithfulness']['rate'])}"),
+        ("Total time p50 / p95 (s)", lambda s: f"{s['total_p50']} / {s['total_p95']}"),
+        ("Agent time p50 / p95 (s)", lambda s: f"{s['agent_p50']} / {s['agent_p95']}"),
+        ("Nudged tickets", lambda s: str(s["nudged"])),
+        ("Tokens per resolved ticket", tokens),
+        ("Cost per resolved ticket", cost),
+    ]
+    lines = ["| Measure | " + " | ".join(label for label, _ in runs) + " |", "|---|" + "---|" * len(runs)]
+    lines += [_row(name, [fn(s) for _, s in runs]) for name, fn in measures]
+    for label, s in runs:
+        lines += ["", f"### Failed tickets: {label}", ""]
+        lines += [f"- {x['id']} ({x['kind']}): {x['reason']}" for x in s["failed"]] or ["None."]
+    if limitations.strip():
+        lines += ["", "## Known dataset limitations", "", limitations.strip()]
+    return "\n".join(lines) + "\n"
