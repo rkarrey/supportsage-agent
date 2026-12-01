@@ -164,7 +164,7 @@ One MCP server (`mcp` Python SDK, stdio transport) exposes all six tools, reads 
 - Outcomes are scored by code (tool calls and final state). The judge model is used only for faithfulness of drafts to sources.
 - The evaluation uses a scripted approver that approves, edits or rejects on cue per ticket, so it runs unattended and the no-unapproved-write check can be automated.
 - Measures: task completion (reached the expected outcome), correct tool choice, correct escalation, no write executed without approval (must be 100 percent), faithfulness of drafts to sources, cost per resolved ticket, p50/p95 latency.
-- Tracing through LangSmith (optional dependency already in `pyproject.toml`); one trace is shown in the demo.
+- Tracing through LangSmith is skipped for now (it is optional and needs an external account). The audit log and the supervisor page's recent runs with their tool traces show what the agent did, and the demo uses those instead.
 - The 69 Week 2 tests keep passing; new modules get their own tests with scripted fake models, so most tests make no network calls.
 
 ## 6. Repository changes
@@ -252,7 +252,7 @@ Prompt wording for the agent; the exact store class; the exact mock data; the re
 - The needed Week 2 modules and the 40 KB documents are copied into the Week 3 repo at `C:\Gen_Academy\Week_3\supportsage-agent` and credited to Week 2 in the README; Week 2 is not modified.
 - The deadline extension is confirmed with the course contact before the build starts.
 - The evaluation uses a new set of 24 tickets (three for each of eight kinds), scored by code, with the judge model only for faithfulness of drafts.
-- The evaluation runs with a scripted approver, and LangSmith tracing is used, with one trace shown in the demo.
+- The evaluation runs with a scripted approver. LangSmith tracing is skipped for now; the audit log and the supervisor page's recent runs stand in for it in the demo.
 - The models stay as in Week 2. The first spike passes at 9 of 10 correct tool calls with well-formed arguments; if it fails, another Nebius model is tried through `.env`.
 - The demo keeps all six items, each held to about 45 seconds (the last two about 30).
 - A decision log and prompts-used file are kept in the repo as I build, and the Google Doc is assembled from them at the end.
