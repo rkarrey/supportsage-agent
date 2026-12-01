@@ -1,6 +1,7 @@
 """Shared harness for the approval tests (Task 11): scripted model, stub retriever, in-process tools."""
 
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 
 from langchain_core.messages import AIMessage, ToolMessage
@@ -36,12 +37,13 @@ def reply(call_id="w1", text="We have refunded the duplicate charge."):
 @asynccontextmanager
 async def harness(
     tmp_path, script, *, batches=([1.5, -0.5],), structured=None, checkpointer=None, sleep=None, ticket=TICKET,
-    toolbox_cls=ToolBox,
+    toolbox_cls=ToolBox, settings_overrides=None,
 ):
     async with agent_env(tmp_path, [list(b) for b in batches], toolbox_cls=toolbox_cls) as env:
+        settings = replace(env.settings, **(settings_overrides or {}))
         model = ScriptedChatModel(script, [NO_FACTS] * 3 if structured is None else structured)
         graph = build_agent(
-            env.settings, model, env.tools, env.memory, env.control, env.audit,
+            settings, model, env.tools, env.memory, env.control, env.audit,
             checkpointer if checkpointer is not None else env.checkpointer, sleep=sleep or SleepRecorder(),
         )
         config = {"configurable": {"thread_id": THREAD}}
@@ -56,8 +58,9 @@ async def harness(
             env=env,
             graph=graph,
             model=model,
-            run=lambda: run_ticket(graph, ticket, THREAD, env.settings),
-            resume=lambda d: resume_ticket(graph, THREAD, d, env.settings),
+            run=lambda: run_ticket(graph, ticket, THREAD, settings),
+            resume=lambda d: resume_ticket(graph, THREAD, d, settings),
+            settings=settings,
             state=state,
             interrupts=interrupts,
             events=lambda: env.audit.read(),

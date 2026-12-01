@@ -106,10 +106,11 @@ def _draft_and_risk(name: str, args: dict) -> tuple[str, str]:
 
 
 def _executed_refunds(state: AgentState) -> list[dict]:
-    """Refunds that actually ran on this ticket (a duplicate replay is not a new refund)."""
+    """Refunds that ran on this ticket. A `duplicate` entry counts: the ToolBox reports a duplicate only for the
+    same key, tool and arguments, which within one thread means a replay after a crash of the run that executed it."""
     return [
         w for w in state.get("executed_writes") or []
-        if isinstance(w, dict) and w.get("tool") == "issue_refund" and w.get("ok") and not w.get("duplicate")
+        if isinstance(w, dict) and w.get("tool") == "issue_refund" and w.get("ok")
     ]
 
 

@@ -1,4 +1,6 @@
 import copy
+import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -197,3 +199,56 @@ def test_same_key_dedupes_after_restart_with_fresh_audit_log(env):
     again = restarted.send_reply("TCK-9001", "hello", "k1")
     assert again.ok and again.data["duplicate"] is True
     assert len(writes(AuditLog(env.audit.path))) == 1
+
+
+# ---- at-most-once writes (Task 11 fix round 1, ruling R12) ----
+
+
+def test_same_key_with_different_args_is_a_conflict_and_appends_nothing(env):
+    assert env.tb.send_reply("TCK-9001", "hello", "k1").ok
+    r = env.tb.send_reply("TCK-9001", "a different text", "k1")
+    assert (r.ok, r.error, r.retryable) == (False, "idempotency_key_conflict", False)
+    (e,) = writes(env.audit)
+    assert e["args"]["text"] == "hello"
+
+
+def test_same_key_with_a_different_tool_is_a_conflict(env):
+    assert env.tb.send_reply("TCK-9001", "hello", "k1").ok
+    r = env.tb.issue_refund("CUST-1001", "TCK-9001", 10.0, "dup", "k1")
+    assert (r.ok, r.error, r.retryable) == (False, "idempotency_key_conflict", False)
+    assert len(writes(env.audit)) == 1
+
+
+def test_duplicate_only_for_identical_tool_and_args_and_reports_no_args(env):
+    assert env.tb.issue_refund("CUST-1001", "TCK-9001", 25, "dup", "k1").ok
+    same = env.tb.issue_refund("CUST-1001", "TCK-9001", 25.0, "dup", "k1")
+    assert same.ok and same.data == {"duplicate": True, "tool": "issue_refund"}
+    other = env.tb.issue_refund("CUST-1001", "TCK-9001", 30, "dup", "k1")
+    assert (other.ok, other.error) == (False, "idempotency_key_conflict")
+    assert [e["args"]["amount"] for e in writes(env.audit)] == [25]
+
+
+class SlowFirstWrite(ToolBox):
+    """The first write's side effect takes a while, as a slow mail server would."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.performed = 0
+
+    def _perform(self, tool, ticket_id, args):
+        self.performed += 1
+        if self.performed == 1:
+            time.sleep(0.2)
+
+
+def test_concurrent_writes_with_one_key_execute_once(env):
+    tb = SlowFirstWrite(env.settings, env.retr, env.audit)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(tb.send_reply, "TCK-9001", "hello", "k1")
+        time.sleep(0.05)  # the second call arrives while the first is still sending
+        second = pool.submit(tb.send_reply, "TCK-9001", "hello", "k1")
+        results = [first.result(), second.result()]
+    assert all(r.ok for r in results)
+    assert sorted(r.data["duplicate"] for r in results) == [False, True]
+    assert tb.performed == 1
+    assert len(writes(env.audit)) == 1

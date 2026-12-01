@@ -8,7 +8,8 @@ card payload live in `approval.py`.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import Literal
 from weakref import WeakKeyDictionary
 
@@ -32,6 +33,9 @@ __all__ = [
 # The nodes (with their tools and audit log) of every graph built by build_agent, so run_ticket and
 # resume_ticket use the same AuditLog and tool schemas the graph was built with.
 _GRAPH_NODES: WeakKeyDictionary = WeakKeyDictionary()
+# Per graph, per thread: [asyncio.Lock, number of holders and waiters]. An entry is dropped when nobody uses it,
+# so the map does not grow with the number of threads. In-process only (see docs/decision-log.md).
+_THREAD_LOCKS: WeakKeyDictionary = WeakKeyDictionary()
 
 
 class Ticket(BaseModel):
@@ -137,6 +141,25 @@ def _config(thread_id: str, settings) -> dict:
     return {"configurable": {"thread_id": thread_id}, "recursion_limit": settings.step_limit}
 
 
+@asynccontextmanager
+async def _thread_lock(graph, thread_id: str) -> AsyncIterator[None]:
+    """Serialize run_ticket/resume_ticket calls on one thread of one graph."""
+    locks = _THREAD_LOCKS.setdefault(graph, {})
+    entry = locks.setdefault(thread_id, [asyncio.Lock(), 0])
+    entry[1] += 1
+    try:
+        async with entry[0]:
+            yield
+    finally:
+        entry[1] -= 1
+        if entry[1] == 0 and locks.get(thread_id) is entry:
+            del locks[thread_id]
+
+
+def _already_executed(audit: AuditLog, key: str) -> bool:
+    return any(e.get("type") == "write_executed" and e.get("idempotency_key") == key for e in audit.read())
+
+
 async def _outcome(graph, config: dict, final) -> AgentResult:
     """Map the end of an invocation to a result: a paused graph is `awaiting_approval` with the card as `pending`."""
     snapshot = await graph.aget_state(config)
@@ -156,32 +179,46 @@ async def run_ticket(graph, ticket: Ticket, thread_id: str, settings) -> AgentRe
             raise ValueError(f"ticket {field} must not be blank")
     config = _config(thread_id, settings)
     nodes = _nodes(graph)
-    if (await graph.aget_state(config)).values:
-        raise ValueError(f"thread already exists: {thread_id!r}; use resume_ticket to continue it")
-    nodes.audit.append("ticket_started", ticket.ticket_id, customer_id=ticket.customer_id)
-    final = await graph.ainvoke(initial_state(ticket), config)
-    return await _outcome(graph, config, final)
+    async with _thread_lock(graph, thread_id):
+        if (await graph.aget_state(config)).values:
+            raise ValueError(f"thread already exists: {thread_id!r}; use resume_ticket to continue it")
+        nodes.audit.append("ticket_started", ticket.ticket_id, customer_id=ticket.customer_id)
+        final = await graph.ainvoke(initial_state(ticket), config)
+        return await _outcome(graph, config, final)
 
 
 async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> AgentResult:
     """Apply the human decision to a thread paused for approval.
 
+    Calls on one thread run one after another; the checkpoint is read and the decision checked under that lock.
     A thread that is no longer paused returns its stored outcome and executes nothing, so a second resume never
     runs the write again. An invalid decision raises ValueError before the graph is resumed, leaving the thread
     awaiting approval.
+
+    Crash recovery: if the process died inside the approval node, the checkpoint still holds the interrupt (the
+    decision was never committed), so the reviewer resumes again. The same decision completes the ticket with
+    the one execution already recorded. A different edit is refused by the ToolBox (`idempotency_key_conflict`),
+    and a reject is refused here when the proposed write's key already executed.
     """
     config = _config(thread_id, settings)
     nodes = _nodes(graph)
     decision = decision if isinstance(decision, Decision) else Decision.model_validate(decision)
-    snapshot = await graph.aget_state(config)
-    if not snapshot.values:
-        raise ValueError(f"unknown thread: {thread_id!r}")
-    if not snapshot.interrupts:
-        if snapshot.values.get("status") not in ("resolved", "escalated"):
-            raise ValueError(f"thread {thread_id!r} is not awaiting approval and has no final outcome")
-        return to_result(snapshot.values)
-    error = decision_error(snapshot.values["pending"], decision, nodes.tools)
-    if error:
-        raise ValueError(f"invalid approval decision: {error}")
-    final = await graph.ainvoke(Command(resume=decision.model_dump()), config)
-    return await _outcome(graph, config, final)
+    async with _thread_lock(graph, thread_id):
+        snapshot = await graph.aget_state(config)
+        if not snapshot.values:
+            raise ValueError(f"unknown thread: {thread_id!r}")
+        if not snapshot.interrupts:
+            if snapshot.values.get("status") not in ("resolved", "escalated"):
+                raise ValueError(f"thread {thread_id!r} is not awaiting approval and has no final outcome")
+            return to_result(snapshot.values)
+        pending = snapshot.values["pending"]
+        error = decision_error(pending, decision, nodes.tools)
+        if error:
+            raise ValueError(f"invalid approval decision: {error}")
+        if decision.action == "reject" and _already_executed(nodes.audit, pending["idempotency_key"]):
+            raise ValueError(
+                "the proposed write already executed before an interruption; it cannot be rejected now. "
+                "Resume with the decision that was applied (approve, or the same edit)."
+            )
+        final = await graph.ainvoke(Command(resume=decision.model_dump()), config)
+        return await _outcome(graph, config, final)

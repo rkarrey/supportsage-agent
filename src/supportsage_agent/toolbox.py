@@ -1,9 +1,14 @@
-"""The six agent tools. Every method returns a ToolResult and never raises."""
+"""The six agent tools. Every method returns a ToolResult and never raises.
+
+Writes are at most once per idempotency key: each write holds an instance lock over validate, duplicate check,
+execute and the `write_executed` append, and a key is bound to the tool and arguments it first ran with.
+"""
 
 from __future__ import annotations
 
 import copy
 import os
+import threading
 import time
 import uuid
 from typing import Any, Callable
@@ -36,6 +41,9 @@ class ToolBox:
         self.audit = audit
         self._kb_cache = TTLCache(settings.kb_cache_ttl_s, clock)
         self._read_cache = TTLCache(settings.read_cache_ttl_s, clock)
+        # One write at a time per ToolBox: a retry after a timeout can arrive while the first attempt still runs
+        # in another thread. In-process only; there is one execution path per deployment (no cross-process lock).
+        self._write_lock = threading.Lock()
 
     # ---- reads ----
     def search_kb(self, query: str) -> ToolResult:
@@ -92,24 +100,26 @@ class ToolBox:
     # ---- writes (never cached) ----
     def send_reply(self, ticket_id: str, text: str, idempotency_key: str) -> ToolResult:
         try:
-            if _blank(idempotency_key):
-                return _fail("invalid_input")
-            if _blank(ticket_id) or not self._ticket_known(ticket_id):
-                return _fail("not_found")
-            if _blank(text):
-                return _fail("invalid_input")
-            return self._write("send_reply", ticket_id, {"ticket_id": ticket_id, "text": text}, idempotency_key)
+            with self._write_lock:
+                if _blank(idempotency_key):
+                    return _fail("invalid_input")
+                if _blank(ticket_id) or not self._ticket_known(ticket_id):
+                    return _fail("not_found")
+                if _blank(text):
+                    return _fail("invalid_input")
+                return self._write("send_reply", ticket_id, {"ticket_id": ticket_id, "text": text}, idempotency_key)
         except Exception as exc:
             return _unexpected(exc)
 
     def create_ticket(self, summary: str, priority: str, idempotency_key: str) -> ToolResult:
         try:
-            if _blank(idempotency_key) or _blank(summary) or not isinstance(priority, str) or priority not in PRIORITIES:
-                return _fail("invalid_input")
-            new_id = f"NEW-{uuid.uuid4().hex[:8]}"
-            return self._write(
-                "create_ticket", new_id, {"summary": summary, "priority": priority}, idempotency_key, returns_ticket=True
-            )
+            with self._write_lock:
+                if _blank(idempotency_key) or _blank(summary) or not isinstance(priority, str) or priority not in PRIORITIES:
+                    return _fail("invalid_input")
+                new_id = f"NEW-{uuid.uuid4().hex[:8]}"
+                return self._write(
+                    "create_ticket", new_id, {"summary": summary, "priority": priority}, idempotency_key, returns_ticket=True
+                )
         except Exception as exc:
             return _unexpected(exc)
 
@@ -117,35 +127,46 @@ class ToolBox:
         self, customer_id: str, ticket_id: str, amount: Any, reason: str, idempotency_key: str
     ) -> ToolResult:
         try:
-            if _blank(idempotency_key):
-                return _fail("invalid_input")
-            if _blank(customer_id) or customer_id not in load_accounts(self.settings):
-                return _fail("not_found")
-            if _blank(ticket_id) or not self._ticket_known(ticket_id):
-                return _fail("not_found")
-            verdict = refund_check(amount, self.settings.refund_limit)
-            if verdict == "invalid":
-                return _fail("invalid_amount")
-            if verdict == "over_limit":
-                return _fail("over_limit")
-            args = {"customer_id": customer_id, "ticket_id": ticket_id, "amount": amount, "reason": reason}
-            return self._write("issue_refund", ticket_id, args, idempotency_key)
+            with self._write_lock:
+                if _blank(idempotency_key):
+                    return _fail("invalid_input")
+                if _blank(customer_id) or customer_id not in load_accounts(self.settings):
+                    return _fail("not_found")
+                if _blank(ticket_id) or not self._ticket_known(ticket_id):
+                    return _fail("not_found")
+                verdict = refund_check(amount, self.settings.refund_limit)
+                if verdict == "invalid":
+                    return _fail("invalid_amount")
+                if verdict == "over_limit":
+                    return _fail("over_limit")
+                args = {"customer_id": customer_id, "ticket_id": ticket_id, "amount": amount, "reason": reason}
+                return self._write("issue_refund", ticket_id, args, idempotency_key)
         except Exception as exc:
             return _unexpected(exc)
 
     # ---- helpers ----
+    def _perform(self, tool: str, ticket_id: str, args: dict) -> None:
+        """The side effect of a write, run between the duplicate check and the `write_executed` append.
+
+        The writes are mocks, so this does nothing; tests override it to simulate a slow send."""
+
     def _ticket_known(self, ticket_id: str) -> bool:
         return any(e.get("type") == "ticket_started" and e.get("ticket_id") == ticket_id for e in self.audit.read())
 
     def _write(
         self, tool: str, ticket_id: str, args: dict, key: str, returns_ticket: bool = False
     ) -> ToolResult:
+        """Execute once per key. Call with `_write_lock` held. A key already used for another tool or other
+        arguments is a conflict: nothing runs, and the earlier write's arguments are never reported as this one's."""
         for e in self.audit.read():
             if e.get("type") == "write_executed" and e.get("idempotency_key") == key:
+                if e.get("tool") != tool or e.get("args") != args:
+                    return _fail("idempotency_key_conflict")
                 data: dict[str, Any] = {"duplicate": True, "tool": tool}
                 if returns_ticket:
                     data["ticket_id"] = e.get("ticket_id")
                 return ToolResult(ok=True, data=data)
+        self._perform(tool, ticket_id, args)
         self.audit.append("write_executed", ticket_id, tool=tool, args=args, idempotency_key=key)
         data = {"duplicate": False, "tool": tool}
         if returns_ticket:
