@@ -320,7 +320,8 @@ def test_two_threads_starting_the_same_ticket_id_run_it_once(tmp_path):
 def test_service_over_mcp_runs_a_ticket_and_closes(tmp_path, monkeypatch):
     monkeypatch.delenv("SUPPORTSAGE_FAIL_GET_ACCOUNT", raising=False)
     script = [ai(tool_call("get_account", "r1")), ai(reply())]
-    svc = AgentService(make_settings(tmp_path), model=ScriptedChatModel(script, [NO_FACTS]))
+    # warmup=False: the warm-up would load the real reranker in the MCP child (network, slow)
+    svc = AgentService(make_settings(tmp_path), model=ScriptedChatModel(script, [NO_FACTS]), warmup=False)
     try:
         result = svc.start_ticket(CUSTOMER, TEXT)
     finally:

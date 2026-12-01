@@ -42,11 +42,12 @@ from .service_runtime import CallTimeout, LoopRuntime, ServiceClosedError
 from .tool_loader import open_tools
 from .toolbox import ToolBox
 
-__all__ = ["AgentService", "CallTimeout", "INTERRUPTED_REASON", "ServiceClosedError"]
+__all__ = ["AgentService", "CallTimeout", "INTERRUPTED_REASON", "ServiceClosedError", "WARMUP_QUERY"]
 
 _LOG = logging.getLogger(__name__)
 INTERRUPTED_REASON = "interrupted run: the run was cancelled or timed out"
 _STOP_WAIT_S = 30.0  # how long an interrupted-run escalation waits for the cancelled run to end
+WARMUP_QUERY = "How do I reset my password?"  # neutral, fixed; never tied to a ticket
 
 
 def _require_text(name: str, value: Any) -> str:
@@ -84,6 +85,7 @@ class AgentService(LoopRuntime):
         call_timeout_s: float = 600.0,
         start_timeout_s: float = 120.0,
         close_timeout_s: float = 30.0,
+        warmup: bool | None = None,
     ):
         if (toolbox is not None or retriever is not None) and not in_process:
             raise ValueError("toolbox and retriever can only be injected with in_process=True")
@@ -99,6 +101,10 @@ class AgentService(LoopRuntime):
         self._busy: dict[str, int] = {}  # ticket id -> runs or decisions in flight in this service (loop only)
         self._runs: dict[str, asyncio.Task] = {}  # ticket id -> the task of its start_ticket run
         self._graph = None
+        # R18: one warm-up search after start. None means on over MCP and off in process (tests, development).
+        self._warmup = (not in_process) if warmup is None else bool(warmup)
+        self.warmup_state = "pending" if self._warmup else "off"  # pending | running | done | failed: <Type> | cancelled
+        self.warmup_seconds: float | None = None
         self._start_runtime(start_timeout_s)
         try:
             self.reconciled_at_start = self.reconcile_finishes()
@@ -127,6 +133,34 @@ class AgentService(LoopRuntime):
         self._control = ControlFlags(s.state_db)
         model = self._model if self._model is not None else make_chat_model(s)
         self._graph = build_agent(s, model, self._tools, self._memory, self._control, self._audit, saver)
+
+    def _after_ready(self) -> None:
+        if self._warmup:
+            self._spawn(self._warmup_search(), "warm-up search")
+
+    async def _warmup_search(self) -> None:
+        """Best effort: one search_kb call straight on the tool, so the MCP server child builds the retriever and
+        loads the reranker before the first ticket. It bypasses the graph (no retries, no `tool_call` audit event,
+        no ticket's search count). It runs as a tracked background task after the service is ready; `close()`
+        cancels and awaits it before the tools close. A failure is logged by type only."""
+        tool = next((t for t in self._tools if t.name == "search_kb"), None)
+        if tool is None:
+            self.warmup_state = "failed: no search_kb tool"
+            return
+        self.warmup_state = "running"
+        started = time.monotonic()
+        try:
+            await asyncio.wait_for(tool.ainvoke({"query": WARMUP_QUERY}), self.settings.warmup_timeout_s)
+        except asyncio.CancelledError:
+            self.warmup_state = "cancelled"
+            raise
+        except Exception as exc:  # noqa: BLE001 - best effort; the first ticket just pays the cold start
+            self.warmup_state = f"failed: {type(exc).__name__}"
+            _LOG.warning("warm-up search failed: %s", type(exc).__name__)
+            return
+        self.warmup_state = "done"
+        self.warmup_seconds = time.monotonic() - started
+        _LOG.info("warm-up search done in %.1f s", self.warmup_seconds)
 
     # ---- helpers (loop thread) ----
 

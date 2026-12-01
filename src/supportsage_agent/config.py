@@ -67,6 +67,7 @@ class Settings:
     timeout_search_s: float = 20.0
     timeout_write_s: float = 10.0
     timeout_chat_s: float = 60.0
+    warmup_timeout_s: float = 120.0  # the service's one warm-up search (builds the retriever, loads the reranker)
     memory_recall: int = 5
     memory_ttl_days: int = 180
     kb_cache_ttl_s: int = 86400
