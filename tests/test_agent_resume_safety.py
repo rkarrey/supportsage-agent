@@ -260,7 +260,11 @@ def test_crash_after_write_then_different_edit_never_records_unrun_args(tmp_path
             st = await h.state()
             writes = events_of(h.events(), "write_executed")
             assert len(writes) == 1 and writes[0]["args"]["text"] == "We have refunded the duplicate charge."
-            assert st["executed_writes"] == []
+            # Task 12 fix round 1: the audit log shows the key executed (before the crash), so the record holds
+            # exactly the arguments that ran, never the edited ones that did not.
+            assert [w["args"]["text"] for w in st["executed_writes"]] == ["We have refunded the duplicate charge."]
+            assert result.status == "escalated"
+            assert any("executed" in u and "UNKNOWN" not in u for u in result.packet.unresolved)
             msg = tool_message(st, "w1")
             assert msg.status == "error" and "idempotency_key_conflict" in msg.content
             assert st["failure"] == {"tool": "send_reply", "error": "idempotency_key_conflict"}

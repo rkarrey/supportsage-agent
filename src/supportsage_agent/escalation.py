@@ -8,6 +8,7 @@ outcome. The nodes in `agent_nodes.py` call these; none of them ever lets the ag
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from typing import Any
 
@@ -31,8 +32,27 @@ def escalation(reason: str, low_confidence: bool = False) -> dict:
     return {"reason": reason, "low_confidence": low_confidence}
 
 
+_MONEY_CAP = 1e12  # above this, amounts are shown in scientific notation, never as hundreds of digits
+
+
 def money(value: Any) -> str:
-    return f"${float(value):.2f}"
+    """A dollar amount for a reason or note. Total: never raises, never prints hundreds of digits."""
+    try:
+        amount = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return "an unrepresentable amount"
+    if not math.isfinite(amount):
+        return "an unrepresentable amount"
+    return f"${amount:.3e}" if abs(amount) >= _MONEY_CAP else f"${amount:.2f}"
+
+
+def short_repr(value: Any, limit: int = 40) -> str:
+    """repr() capped in length; never raises (Python refuses to print ints longer than 4300 digits)."""
+    try:
+        text = repr(value)
+    except ValueError:
+        return f"<{type(value).__name__} too large to show>"
+    return text if len(text) <= limit else text[:limit] + "..."
 
 
 # ---- failed tool results ----
@@ -50,13 +70,32 @@ def read_fallback(name: str, result) -> dict | None:
     return {"tool": name, "error": result.error, "reason": reason}
 
 
-def write_fallback(name: str, result, idempotency_key: str) -> dict:
-    """Every failed write ends the ticket; a retryable one has used up its retries."""
+def write_fallback(name: str, result, idempotency_key: str, timed_out: bool = False) -> dict:
+    """Every failed write ends the ticket; a retryable one has used up its retries. `timed_out` records that any
+    attempt was cut off by its timeout (that attempt may still have executed)."""
     reason = f"{name} failed after retries: {result.error}" if result.retryable else f"{name} failed: {result.error}"
-    return {"tool": name, "error": result.error, "reason": reason, "idempotency_key": idempotency_key}
+    timed_out = bool(timed_out or result.error == "timeout")
+    return {"tool": name, "error": result.error, "reason": reason, "idempotency_key": idempotency_key, "timed_out": timed_out}
 
 
 # ---- controls ----
+
+
+PAUSED_DECISION_ERROR = (
+    "the supervisor pause is on: approve and edit are refused until it is switched off; reject is still allowed"
+)
+
+
+def pause_refusal(action: str, control, audit: AuditLog, idempotency_key: str | None) -> str | None:
+    """R15: why an approve or edit cannot be applied now, or None. Reject is always allowed. A decision on a write
+    whose key already executed (a crash replay) is allowed even while paused: it executes nothing (the ToolBox
+    returns the duplicate, or a conflict for different args), and refusing it would leave the card stuck.
+    Read-only, so it is safe before `interrupt()`."""
+    if action == "reject" or not is_paused(control):
+        return None
+    if write_executed_event(audit, idempotency_key):
+        return None
+    return PAUSED_DECISION_ERROR
 
 
 def is_paused(control) -> bool:
@@ -111,7 +150,8 @@ def chat_fallback(exc: BaseException, api_key: str | None) -> dict:
 # ---- error_fallback ----
 
 
-def _write_event(audit: AuditLog, key: str | None) -> dict | None:
+def write_executed_event(audit: AuditLog, key: str | None) -> dict | None:
+    """The audit log's `write_executed` event for this idempotency key, if any."""
     if not key:
         return None
     return next((e for e in audit.read() if e.get("type") == "write_executed" and e.get("idempotency_key") == key), None)
@@ -120,9 +160,9 @@ def _write_event(audit: AuditLog, key: str | None) -> dict | None:
 def fallback_update(state: dict, audit: AuditLog) -> dict:
     """The `error_fallback` node: record the failure, block the failed write, and hand the ticket to `escalate`.
 
-    A write whose final attempt timed out may still have run (the first attempt can outlive its timeout), so the
-    audit log decides what the packet says: executed when it holds `write_executed` for the proposal's key,
-    UNKNOWN otherwise."""
+    For every failed write the audit log is checked first: if it holds `write_executed` for the proposal's key, the
+    packet says the write executed (whatever the final error). Otherwise, if any attempt timed out, that attempt
+    may still have run, so the outcome is UNKNOWN. Otherwise the packet says the write was not executed."""
     fb = dict(state.get("fallback") or {})
     tool, error = str(fb.get("tool") or "unknown tool"), str(fb.get("error") or "unknown error")
     reason = fb.get("reason") or f"{tool} failed after retries: {error}"
@@ -134,18 +174,17 @@ def fallback_update(state: dict, audit: AuditLog) -> dict:
         if tool not in blocked:
             blocked.append(tool)  # never proposed again
         key = fb.get("idempotency_key")
-        if error == "timeout":
-            event = _write_event(audit, key)
-            if event:
-                outcome = "executed"
-                notes.append(f"{tool} executed: its final attempt timed out, but the audit log has write_executed "
-                             f"for this proposal (idempotency key {key}). Do not run it again.")
-                executed.append({"tool": tool, "args": dict(event.get("args") or {}), "idempotency_key": key,
-                                 "ok": True, "duplicate": False})
-            else:
-                outcome = "unknown"
-                notes.append(f"{tool} outcome UNKNOWN: the final attempt timed out, so the write may have executed. "
-                             f"Check the audit log for write_executed with idempotency key {key} before retrying.")
+        event = write_executed_event(audit, key)
+        if event:
+            outcome = "executed"
+            notes.append(f"{tool} executed: the call reported {error}, but the audit log has write_executed for "
+                         f"this proposal (idempotency key {key}). Do not run it again.")
+            executed.append({"tool": tool, "args": dict(event.get("args") or {}), "idempotency_key": key,
+                             "ok": True, "duplicate": False})
+        elif fb.get("timed_out") or error == "timeout":
+            outcome = "unknown"
+            notes.append(f"{tool} outcome UNKNOWN: an attempt timed out, so the write may have executed. "
+                         f"Check the audit log for write_executed with idempotency key {key} before retrying.")
     audit.append("error_fallback", state["ticket"]["ticket_id"], tool=tool, error=error, reason=reason)
     return {
         "failure": {"tool": tool, "error": error},

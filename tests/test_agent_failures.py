@@ -208,6 +208,115 @@ def test_write_timeout_that_actually_executed_says_executed(tmp_path):
     asyncio.run(go())
 
 
+class TimesOutThenUnavailable(ToolBox):
+    """Attempt 1 times out (it may still be running); the retries answer `unavailable`."""
+
+    calls = 0
+
+    def send_reply(self, ticket_id, text, idempotency_key):
+        type(self).calls += 1
+        if type(self).calls == 1:
+            time.sleep(0.2)
+        return ToolResult(ok=False, error="unavailable", retryable=True)
+
+
+class WritesThenReportsError(ToolBox):
+    """The write is recorded, but the answer is an error that is not a timeout."""
+
+    def send_reply(self, ticket_id, text, idempotency_key):
+        super().send_reply(ticket_id, text, idempotency_key)
+        return ToolResult(ok=False, error="gateway_error", retryable=False)
+
+
+def test_write_with_a_timeout_on_any_attempt_says_outcome_unknown(tmp_path):
+    TimesOutThenUnavailable.calls = 0
+
+    async def go():
+        async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutThenUnavailable,
+                           settings_overrides={"timeout_write_s": 0.05}) as h:
+            await h.run()
+            result = await h.resume(await h.decide())
+            assert TimesOutThenUnavailable.calls == 3
+            assert result.packet.reason == "send_reply failed after retries: unavailable"
+            notes = " ".join(result.packet.unresolved)
+            assert "UNKNOWN" in notes and "may have executed" in notes
+            assert "write not executed: send_reply" not in result.packet.unresolved
+
+    asyncio.run(go())
+
+
+def test_failed_write_found_in_audit_log_says_executed_whatever_the_error(tmp_path):
+    async def go():
+        async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=WritesThenReportsError) as h:
+            await h.run()
+            result = await h.resume(await h.decide())
+            assert result.packet.reason == "send_reply failed: gateway_error"
+            notes = " ".join(result.packet.unresolved)
+            assert "executed" in notes and "UNKNOWN" not in notes
+            assert "write not executed: send_reply" not in result.packet.unresolved
+
+    asyncio.run(go())
+
+
+def test_failed_write_without_timeout_or_audit_event_says_not_executed(tmp_path):
+    async def go():
+        async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=MailDownToolBox) as h:
+            await h.run()
+            result = await h.resume(await h.decide())
+            assert "write not executed: send_reply" in result.packet.unresolved
+            assert "UNKNOWN" not in " ".join(result.packet.unresolved)
+
+    asyncio.run(go())
+
+
+# ---- internal errors never leave a thread stuck ----
+
+
+class RecallFails:
+    def __init__(self, real):
+        self.real = real
+
+    def recall(self, customer_id):
+        raise OSError("memory db locked")
+
+    def save(self, *a, **kw):
+        return self.real.save(*a, **kw)
+
+
+def test_unexpected_exception_in_a_node_escalates_instead_of_leaving_thread_stuck(tmp_path):
+    async def go():
+        async with harness(tmp_path, [ai(text="unused")]) as h:
+            _GRAPH_NODES[h.graph].memory = RecallFails(h.env.memory)
+            result = await h.run()
+            st = await h.state()
+            assert result.status == "escalated" and st["status"] == "escalated"
+            assert result.packet.reason == "internal error: OSError"
+            assert len(events_of(h.events(), "escalation")) == 1
+            assert (await h.resume(await h.decide())).status == "escalated"  # stored outcome, nothing re-runs
+            assert h.model.calls == []
+
+    asyncio.run(go())
+
+
+def test_unexpected_exception_during_resume_escalates(tmp_path):
+    async def go():
+        async with harness(tmp_path, [ai(search()), ai(reply())]) as h:
+            await h.run()
+            nodes = _GRAPH_NODES[h.graph]
+
+            async def broken(*a, **kw):
+                raise KeyError("boom")
+
+            nodes._run_write = broken
+            result = await h.resume(await h.decide())
+            assert result.status == "escalated" and result.packet.reason == "internal error: KeyError"
+            assert await h.interrupts() == ()
+            assert not events_of(h.events(), "write_executed")
+            assert len(events_of(h.events(), "escalation")) == 1
+
+    asyncio.run(go())
+
+
 def test_failed_write_after_executed_write_escalates_not_resolves(tmp_path):
     """R11: an executed create_ticket, then a failed send_reply, then a plain reply must not resolve."""
 

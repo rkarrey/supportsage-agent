@@ -2,14 +2,25 @@
 
 import asyncio
 import math
+from dataclasses import replace
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
+from supportsage_agent.agent import resume_ticket
 from supportsage_agent.control import ControlFlags
 from supportsage_agent.toolbox import ToolBox
-from tests.approval_harness import TICKET, assert_messages_valid, events_of, harness, reply, search, tool_message
+from tests.approval_harness import (
+    THREAD,
+    TICKET,
+    assert_messages_valid,
+    events_of,
+    harness,
+    reply,
+    search,
+    tool_message,
+)
 from tests.fakes import ai, tool_call
 
 PAUSE = "supervisor pause is on"
@@ -68,7 +79,19 @@ def test_within_limit_refund_still_goes_to_approval(tmp_path):
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("bad", [0, -5, "50", math.nan, True], ids=["zero", "negative", "string", "nan", "bool"])
+def test_huge_but_finite_refund_amount_reason_is_capped(tmp_path):
+    async def go():
+        async with harness(tmp_path, [ai(refund(amount=1e308))]) as h:
+            result = await h.run()
+            _no_card_no_write(h, result)
+            assert "exceeds the $200.00 limit" in result.packet.reason
+            assert len(result.packet.reason) < 120  # no hundreds of digits
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("bad", [0, -5, "50", math.nan, True, 10**400],
+                         ids=["zero", "negative", "string", "nan", "bool", "huge-int"])
 def test_invalid_refund_amount_counts_invalid_and_second_escalates(tmp_path, bad):
     async def go():
         script = [ai(refund("w1", amount=bad)), ai(refund("w2", amount=bad)), ai(text="unused")]
@@ -223,6 +246,80 @@ def test_step_limit_escalates(tmp_path, saver):
                 await go(cp)
 
     asyncio.run(main())
+
+
+LIMIT_LANDS = {
+    # name -> (script, step_limit, node the limit lands before, expected reason, low_confidence, fail_account)
+    "on_error_fallback": ([ai(tool_call("get_account", "r1"))], 3, "error_fallback",
+                          "get_account failed after retries: simulated_failure", False, True),
+    "on_escalate_after_fallback": ([ai(tool_call("get_account", "r1"))], 4, "escalate",
+                                   "get_account failed after retries: simulated_failure", False, True),
+    "on_escalate_over_limit": ([ai(refund(amount=900.0))], 3, "escalate",
+                               "refund of $900.00 exceeds the $200.00 limit and needs a human", False, False),
+    "on_escalate_declined": ([ai(text="Not sure.")], 2, "escalate",
+                             "agent could not answer from the retrieved passages", True, False),
+    "on_save_memory": ([ai(text="Not sure.")], 3, "save_memory",
+                       "agent could not answer from the retrieved passages", True, False),
+}
+
+
+@pytest.mark.parametrize("case", list(LIMIT_LANDS))
+def test_step_limit_keeps_the_real_escalation_when_one_is_under_way(tmp_path, monkeypatch, case):
+    script, limit, lands, reason, low, fail_account = LIMIT_LANDS[case]
+    if fail_account:
+        monkeypatch.setenv("SUPPORTSAGE_FAIL_GET_ACCOUNT", "1")
+    import supportsage_agent.agent as agent_mod
+
+    seen = []
+    original = agent_mod._finish_after_error
+
+    async def traced(graph, config, reason_):
+        seen.append((await graph.aget_state(config)).next)
+        return await original(graph, config, reason_)
+
+    monkeypatch.setattr(agent_mod, "_finish_after_error", traced)
+
+    async def go():
+        async with harness(tmp_path, script, settings_overrides={"step_limit": limit}) as h:
+            result = await h.run()
+            assert seen == [(lands,)]  # the limit really landed before that node
+            assert result.status == "escalated"
+            assert result.packet.reason == reason and result.packet.low_confidence is low
+            esc = events_of(h.events(), "escalation")
+            assert len(esc) == 1 and esc[0]["reason"] == reason and esc[0]["low_confidence"] is low
+            assert len(events_of(h.events(), "error_fallback")) == (1 if fail_account else 0)
+
+    asyncio.run(go())
+
+
+def test_step_limit_during_resume_after_timed_out_write_keeps_the_write_outcome(tmp_path, monkeypatch):
+    """Measured on LangGraph 1.2.24: a resume does not count the resumed approval step, so step_limit=1 lets
+    approval, error_fallback and escalate run and lands before save_memory. The write outcome must survive."""
+    from tests.test_agent_failures import TimesOutAfterWriting
+    import supportsage_agent.agent as agent_mod
+
+    seen = []
+    original = agent_mod._finish_after_error
+
+    async def traced(graph, config, reason_):
+        seen.append((await graph.aget_state(config)).next)
+        return await original(graph, config, reason_)
+
+    monkeypatch.setattr(agent_mod, "_finish_after_error", traced)
+
+    async def go():
+        async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutAfterWriting,
+                           settings_overrides={"timeout_write_s": 0.05}) as h:
+            await h.run()
+            # only the resume gets step_limit=1: the limit lands right after the approval node
+            result = await resume_ticket(h.graph, THREAD, await h.decide(), replace(h.settings, step_limit=1))
+            assert seen == [("save_memory",)]
+            assert result.packet.reason == "send_reply failed after retries: timeout"
+            assert "write not executed: send_reply" not in result.packet.unresolved
+            assert any("executed" in u and "UNKNOWN" not in u for u in result.packet.unresolved)
+            assert len(events_of(h.events(), "error_fallback")) == 1
+
+    asyncio.run(go())
 
 
 def test_step_limit_during_resume_escalates(tmp_path):

@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from typing import Annotated, Any, TypedDict
 
-from langchain_core.messages import BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field, ValidationError
 
@@ -68,6 +68,27 @@ def message_text(msg: BaseMessage) -> str:
         return content.strip()
     parts = [b.get("text", "") if isinstance(b, dict) else str(b) for b in content or []]
     return "".join(p for p in parts if isinstance(p, str)).strip()
+
+
+_INT64 = 2**63
+
+
+def _bounded(value: Any) -> Any:
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) >= _INT64:
+        return f"<integer too large: {value.bit_length()} bits>"
+    if isinstance(value, dict):
+        return {k: _bounded(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_bounded(v) for v in value]
+    return value
+
+
+def bounded_tool_args(msg: AIMessage) -> AIMessage:
+    """The model message with any integer beyond 64 bits in its tool-call arguments replaced by a short marker
+    string. The checkpointer (msgpack) cannot store such an int, and the marker fails schema validation, so the
+    call is an ordinary invalid call instead of a crash."""
+    calls = [{**c, "args": _bounded(c.get("args"))} for c in msg.tool_calls]
+    return msg if calls == msg.tool_calls else msg.model_copy(update={"tool_calls": calls})
 
 
 def model_visible(args: dict) -> dict:

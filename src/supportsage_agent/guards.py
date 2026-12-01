@@ -25,7 +25,11 @@ def refund_check(amount: object, limit: float) -> Literal["ok", "over_limit", "i
     """Classify a proposed refund amount against the limit."""
     if isinstance(amount, bool) or not isinstance(amount, (int, float)):
         return "invalid"
-    if amount <= 0 or (isinstance(amount, float) and not math.isfinite(amount)):
+    try:
+        as_float = float(amount)  # an int too large for a float cannot be shown or compared safely downstream
+    except OverflowError:
+        return "invalid"
+    if not math.isfinite(as_float) or amount <= 0:
         return "invalid"
     return "over_limit" if amount > limit else "ok"
 

@@ -21,6 +21,7 @@ from .agent_state import (
     DECLINED_REASON,
     PACKET_KEYS,
     SEARCH_CAP_ERROR,
+    bounded_tool_args,
     AgentState,
     MemoryFacts,
     draft_and_risk,
@@ -48,7 +49,9 @@ from .escalation import (
     is_paused,
     over_limit,
     packet_blocked_writes,
+    pause_refusal,
     read_fallback,
+    short_repr,
     write_fallback,
 )
 from .guards import WRITE_TOOLS, evidence_ok, inject_args, is_write, model_tool_specs, refund_check, search_allowed, validate_call
@@ -93,6 +96,7 @@ class AgentNodes:
         if msg is None:  # the chat model is down after retries: error_fallback, never a guess
             fb = chat_fallback(exc, self.settings.api_key)
             return {"fallback": fb, "failure": {"tool": fb["tool"], "error": fb["error"]}}
+        msg = bounded_tool_args(msg)  # the checkpointer cannot store ints beyond 64 bits
         update: dict = {"messages": [msg]}
         if not (msg.tool_calls or msg.invalid_tool_calls):
             if state.get("failure") or state.get("blocked_writes"):  # R11: a failed write never resolves
@@ -197,7 +201,7 @@ class AgentNodes:
             return tool_message(call["id"], name, SEARCH_CAP_MESSAGE.format(cap=self.settings.search_cap), error=True)
 
         args = inject_args(call, customer_id=ticket["customer_id"], ticket_id=ticket["ticket_id"], idempotency_key=None)["args"]
-        result, attempts = await self._invoke(name, args, self._timeout(name), ticket, upd)
+        result, attempts, _ = await self._invoke(name, args, self._timeout(name), ticket, upd)
         if name == "search_kb":
             upd["search_count"] += 1  # every executed search counts toward the cap, failed or not
         if not result.ok:
@@ -216,18 +220,30 @@ class AgentNodes:
         return tool_message(call["id"], name, json.dumps(result.data, default=str, ensure_ascii=False))
 
     async def _invoke(self, name: str, args: dict, timeout_s: float, ticket: dict, upd: dict):
-        """Run one tool call with timeout and bounded retry; log the `tool_call` event and the trace entry."""
+        """Run one tool call with timeout and bounded retry; log the `tool_call` event and the trace entry.
+
+        Returns (result, attempts, timed_out): `timed_out` is True when any attempt was cancelled by its timeout,
+        which for a write means that attempt may still have executed. An attempt that started but never returned
+        or raised was cancelled by `call_with_retry`'s timeout (its signature and return value stay unchanged)."""
         tool = self.by_name[name]
+        counts = {"started": 0, "ended": 0}
 
         async def _call():
-            return as_tool_result(await tool.ainvoke(args))
+            counts["started"] += 1
+            try:
+                result = as_tool_result(await tool.ainvoke(args))
+            except Exception:  # a cancelled attempt raises CancelledError (a BaseException) and is not counted
+                counts["ended"] += 1
+                raise
+            counts["ended"] += 1
+            return result
 
         result, attempts = await call_with_retry(
             _call, timeout_s=timeout_s, retries=self.settings.retries, backoff_s=self.settings.backoff_s, sleep=self.sleep
         )
         self.audit.append("tool_call", ticket["ticket_id"], name=name, ok=result.ok, attempts=attempts, error=result.error)
         upd["tool_trace"].append({"name": name, "args": dict(args), "ok": result.ok, "error": result.error, "attempts": attempts})
-        return result, attempts
+        return result, attempts, counts["started"] > counts["ended"]
 
     @staticmethod
     def _record_search(upd: dict, data: Any) -> None:
@@ -262,7 +278,7 @@ class AgentNodes:
         elif name == "issue_refund":
             verdict = refund_check(args.get("amount"), self.settings.refund_limit)
             if verdict == "invalid":
-                return self._invalid(upd, call["id"], name, args, f"invalid refund amount: {args.get('amount')!r}")
+                return self._invalid(upd, call["id"], name, args, f"invalid refund amount: {short_repr(args.get('amount'))}")
             if verdict == "over_limit":
                 upd["escalation"], upd["best_guess"] = over_limit(args, self.settings.refund_limit)
                 refused = upd["escalation"]["reason"]
@@ -303,9 +319,9 @@ class AgentNodes:
         nothing before `interrupt()` may have a side effect: building the payload is pure."""
         pending = state["pending"]
         payload = approval_payload(state)
-        decision, error = parse_decision(interrupt(payload), pending, self.tools)
+        decision, error = self._check_decision(interrupt(payload), pending)
         while error:  # resume_ticket checks first; this backstop (a direct Command(resume=...)) asks again, runs nothing
-            decision, error = parse_decision(interrupt({**payload, "error": error}), pending, self.tools)
+            decision, error = self._check_decision(interrupt({**payload, "error": error}), pending)
         ticket, name = state["ticket"], pending["tool"]
         event = {"action": decision.action, "tool": name, "tier": pending["tier"], "edited": decision.action == "edit",
                  "idempotency_key": pending["idempotency_key"]}
@@ -329,15 +345,23 @@ class AgentNodes:
         upd["status"] = "resolved" if name == "send_reply" and msg.status == "success" else "running"
         return upd
 
+    def _check_decision(self, raw: Any, pending: dict):
+        """parse_decision plus the R15 pause rule. Read-only (the flag and the audit log), so it is safe before
+        `interrupt()`."""
+        decision, error = parse_decision(raw, pending, self.tools)
+        if not error:
+            error = pause_refusal(decision.action, self.control, self.audit, pending["idempotency_key"])
+        return decision, error
+
     async def _run_write(self, pending: dict, visible: dict, ticket: dict, upd: dict) -> ToolMessage:
         """Execute the decided write with the trusted ids and the key stored at proposal time (never a new one)."""
         name, call_id, key = pending["tool"], pending["call_id"], pending["idempotency_key"]
         call = {"name": name, "args": visible, "id": call_id, "type": "tool_call"}
         args = inject_args(call, customer_id=ticket["customer_id"], ticket_id=ticket["ticket_id"], idempotency_key=key)["args"]
-        result, attempts = await self._invoke(name, args, self.settings.timeout_write_s, ticket, upd)
+        result, attempts, timed_out = await self._invoke(name, args, self.settings.timeout_write_s, ticket, upd)
         if not result.ok:  # every failed write ends the ticket through error_fallback (R14)
             upd["failure"] = {"tool": name, "error": result.error}
-            upd["fallback"] = write_fallback(name, result, key)
+            upd["fallback"] = write_fallback(name, result, key, timed_out)
             if name not in upd["blocked_writes"]:
                 upd["blocked_writes"].append(name)
             return tool_message(call_id, name, f"Tool {name} failed after {attempts} attempt(s): {result.error}", error=True)

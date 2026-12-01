@@ -30,9 +30,13 @@ def test_refund_check_boundaries():
     assert refund_check(200.01, 200.0) == "over_limit"
 
 
-def test_refund_check_huge_int_is_over_limit():
-    assert refund_check(10**400, 200.0) == "over_limit"
+def test_refund_check_amount_not_representable_as_finite_float_is_invalid():
+    # Task 12 fix round 1: an int too large for a float cannot be formatted or compared safely downstream, so it
+    # is an invalid amount (an invalid call), not an over-limit one.
+    assert refund_check(10**400, 200.0) == "invalid"
     assert refund_check(-(10**400), 200.0) == "invalid"
+    assert refund_check(10**20, 200.0) == "over_limit"  # large but representable
+    assert refund_check(1e308, 200.0) == "over_limit"
 
 
 class _Retriever:

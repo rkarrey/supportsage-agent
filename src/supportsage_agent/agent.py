@@ -26,7 +26,7 @@ from .agent_nodes import AgentNodes, AgentState
 from .agent_prompts import TICKET_TEMPLATE
 from .approval import Decision, decision_error
 from .audit import AuditLog
-from .escalation import STEP_LIMIT_REASON, record_reviewer_outcome
+from .escalation import STEP_LIMIT_REASON, pause_refusal, record_reviewer_outcome, write_executed_event
 from .handoff import HandoffPacket
 
 __all__ = [
@@ -166,10 +166,6 @@ async def _thread_lock(graph, thread_id: str) -> AsyncIterator[None]:
             del locks[thread_id]
 
 
-def _already_executed(audit: AuditLog, key: str) -> bool:
-    return any(e.get("type") == "write_executed" and e.get("idempotency_key") == key for e in audit.read())
-
-
 async def _outcome(graph, config: dict, final) -> AgentResult:
     """Map the end of an invocation to a result: a paused graph is `awaiting_approval` with the card as `pending`."""
     snapshot = await graph.aget_state(config)
@@ -181,23 +177,43 @@ async def _outcome(graph, config: dict, final) -> AgentResult:
     return to_result(snapshot.values)
 
 
-async def _invoke(graph, value, config: dict) -> AgentResult:
-    """Run the graph; hitting the step limit escalates from the last checkpoint instead of raising."""
+async def _invoke(graph, value, config: dict, audit: AuditLog) -> AgentResult:
+    """Run the graph. Hitting the step limit, or any unexpected exception inside a node, escalates from the last
+    checkpoint instead of raising, so no thread is left stuck `running`. Cancellation and other BaseExceptions (a
+    process dying) still propagate: the checkpoint then keeps the interrupt or step for recovery."""
     try:
         final = await graph.ainvoke(value, config)
     except GraphRecursionError:
-        return await _escalate_step_limit(graph, config)
+        return await _finish_after_error(graph, config, STEP_LIMIT_REASON)
+    except Exception as exc:  # noqa: BLE001 - the safety net; only the exception type is recorded
+        snapshot = await graph.aget_state(config)
+        if not snapshot.values:
+            raise  # nothing was checkpointed: there is no thread to escalate
+        ticket_id = (snapshot.values.get("ticket") or {}).get("ticket_id", "unknown")
+        audit.append("internal_error", ticket_id, error=type(exc).__name__, node=list(snapshot.next))
+        try:
+            return await _finish_after_error(graph, config, f"internal error: {type(exc).__name__}")
+        except Exception:  # noqa: BLE001 - the escalation itself failed: surface the original error
+            raise exc from None
     return await _outcome(graph, config, final)
 
 
-async def _escalate_step_limit(graph, config: dict) -> AgentResult:
-    """Write the escalation into the thread as if `error_fallback` had produced it, then let the real `escalate`
-    and `save_memory` nodes finish the thread. The thread then holds a final `escalated` state like any other, so
-    a later resume returns the stored outcome, and the one audit `escalation` event comes from the escalate node.
-    A thread that had already reached a final status only has its remaining nodes run (no second escalation)."""
+# Nodes before which no escalation is under way yet: a step-limit (or internal-error) escalation is written only
+# when the thread would next run one of these. Before error_fallback, escalate or save_memory the real escalation
+# is already decided and is kept (its reason, low_confidence, failure event and write outcome).
+_OPEN_NODES = frozenset({"recall_memory", "agent", "tools", "approval"})
+
+
+async def _finish_after_error(graph, config: dict, reason: str) -> AgentResult:
+    """End a thread whose run stopped early. If no escalation is under way, write one into the thread as if
+    `error_fallback` had produced it; then run the remaining nodes (the real `escalate`, which logs the one
+    `escalation` event, and `save_memory`) with a small separate step budget. The thread ends in a final state, so
+    a later resume returns the stored outcome. For an internal error the failing node is the next one; if that is
+    `error_fallback` it is replaced too, since running it again would fail again."""
     snapshot = await graph.aget_state(config)
-    if snapshot.values.get("status") not in ("resolved", "escalated"):
-        update = {"escalation": {"reason": STEP_LIMIT_REASON, "low_confidence": False}, "pending": None}
+    overridable = _OPEN_NODES if reason == STEP_LIMIT_REASON else _OPEN_NODES | {"error_fallback"}
+    if set(snapshot.next) & overridable:
+        update = {"escalation": {"reason": reason, "low_confidence": False}, "pending": None}
         await graph.aupdate_state(config, update, as_node="error_fallback")
     finish = {**config, "recursion_limit": _FINISH_STEPS}
     if (await graph.aget_state(finish)).next:
@@ -217,7 +233,7 @@ async def run_ticket(graph, ticket: Ticket, thread_id: str, settings) -> AgentRe
         if (await graph.aget_state(config)).values:
             raise ValueError(f"thread already exists: {thread_id!r}; use resume_ticket to continue it")
         nodes.audit.append("ticket_started", ticket.ticket_id, customer_id=ticket.customer_id)
-        return await _invoke(graph, initial_state(ticket), config)
+        return await _invoke(graph, initial_state(ticket), config, nodes.audit)
 
 
 async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> AgentResult:
@@ -232,6 +248,9 @@ async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> 
     decision was never committed), so the reviewer resumes again. The same decision completes the ticket with
     the one execution already recorded. A different edit is refused by the ToolBox (`idempotency_key_conflict`),
     and a reject is refused here when the proposed write's key already executed.
+
+    R15: while the supervisor pause is on, approve and edit raise ValueError and the card stays pending; reject
+    is still allowed.
     """
     config = _config(thread_id, settings)
     nodes = _nodes(graph)
@@ -248,9 +267,14 @@ async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> 
         error = decision_error(pending, decision, nodes.tools)
         if error:
             raise ValueError(f"invalid approval decision: {error}")
-        if decision.action == "reject" and _already_executed(nodes.audit, pending["idempotency_key"]):
+        if decision.action == "reject" and write_executed_event(nodes.audit, pending["idempotency_key"]):
             raise ValueError(
                 "the proposed write already executed before an interruption; it cannot be rejected now. "
                 "Resume with the decision that was applied (approve, or the same edit)."
             )
-        return await _invoke(graph, Command(resume=decision.model_dump()), config)
+        # R15: approve and edit wait while the supervisor pause is on (flag read fresh, fail closed); a crash
+        # replay of a write that already executed is allowed, since it executes nothing.
+        refusal = pause_refusal(decision.action, nodes.control, nodes.audit, pending["idempotency_key"])
+        if refusal:
+            raise ValueError(f"invalid approval decision: {refusal}")
+        return await _invoke(graph, Command(resume=decision.model_dump()), config, nodes.audit)
