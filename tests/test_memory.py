@@ -115,3 +115,29 @@ def test_custom_limit_and_ttl(tmp_path, clock):
     assert m.recall("C") == ["preference: b"]
     clock.now = T0 + timedelta(days=1, hours=2)
     assert m.recall("C") == []
+
+
+@pytest.mark.parametrize("cid", ["john.doe", "jane.doe@example.com", ".", "..", "a/b", "ü-客户", "50%", "x\ud800y"])
+def test_unusual_ids_round_trip(mem, cid):
+    assert mem.save(cid, "preference", "hello") is True
+    assert mem.recall(cid) == ["preference: hello"]
+
+
+def test_ids_colliding_under_naive_encoding_stay_isolated(mem):
+    mem.save("a.b", "preference", "dot")
+    mem.save("a%2Eb", "preference", "escaped")
+    assert mem.recall("a.b") == ["preference: dot"]
+    assert mem.recall("a%2Eb") == ["preference: escaped"]
+
+
+def test_nul_in_id_is_accepted_and_isolated(mem):
+    # Decision: NUL ids are encoded (not rejected), so they work like any other id.
+    assert mem.save("a\x00b", "preference", "nul") is True
+    assert mem.recall("a\x00b") == ["preference: nul"]
+    assert mem.recall("a") == []
+
+
+@pytest.mark.parametrize("cid", [None, "", "   ", 5, b"x"])
+def test_bad_ids_give_false_and_empty(mem, cid):
+    assert mem.save(cid, "preference", "hello") is False
+    assert mem.recall(cid) == []
