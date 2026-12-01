@@ -3,10 +3,10 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'win32'",
     "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
@@ -4366,6 +4366,7 @@ name = "supportsage-agent"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "jsonschema" },
     { name = "langchain", extra = ["mcp"] },
     { name = "langchain-chroma" },
     { name = "langchain-classic" },
@@ -4386,9 +4387,6 @@ dependencies = [
 rerank = [
     { name = "sentence-transformers" },
 ]
-tracing = [
-    { name = "langsmith" },
-]
 ui = [
     { name = "streamlit" },
 ]
@@ -4400,6 +4398,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "jsonschema", specifier = ">=4.0" },
     { name = "langchain", extras = ["mcp"], specifier = ">=1.4.6,<2" },
     { name = "langchain-chroma", specifier = ">=1.0" },
     { name = "langchain-classic", specifier = ">=1.0" },
@@ -4409,7 +4408,6 @@ requires-dist = [
     { name = "langchain-text-splitters", specifier = ">=1.0" },
     { name = "langgraph", specifier = ">=1.0,<2.0" },
     { name = "langgraph-checkpoint-sqlite" },
-    { name = "langsmith", marker = "extra == 'tracing'", specifier = ">=0.3" },
     { name = "mcp", extras = ["cli"], specifier = ">=2.3.0,<3" },
     { name = "pandas", specifier = ">=2.2" },
     { name = "pydantic", specifier = ">=2.0" },
@@ -4418,7 +4416,7 @@ requires-dist = [
     { name = "sentence-transformers", marker = "extra == 'rerank'", specifier = ">=3.0" },
     { name = "streamlit", marker = "extra == 'ui'", specifier = ">=1.45" },
 ]
-provides-extras = ["rerank", "ui", "tracing"]
+provides-extras = ["rerank", "ui"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.0" }]
