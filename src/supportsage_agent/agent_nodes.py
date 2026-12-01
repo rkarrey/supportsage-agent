@@ -319,9 +319,18 @@ class AgentNodes:
         nothing before `interrupt()` may have a side effect: building the payload is pure."""
         pending = state["pending"]
         payload = approval_payload(state)
-        decision, error = self._check_decision(interrupt(payload), pending)
-        while error:  # resume_ticket checks first; this backstop (a direct Command(resume=...)) asks again, runs nothing
-            decision, error = self._check_decision(interrupt({**payload, "error": error}), pending)
+        first = {**payload, "error": state["approval_error"]} if state.get("approval_error") else payload
+        decision, error = parse_decision(interrupt(first), pending, self.tools)
+        # resume_ticket checks first; this backstop (a direct Command(resume=...)) asks again and runs nothing. These
+        # checks do not depend on time, so a refused value stays refused when LangGraph replays resume values by index.
+        while error:
+            decision, error = parse_decision(interrupt({**payload, "error": error}), pending, self.tools)
+        refusal = pause_refusal(decision.action, self.control, self.audit, pending["idempotency_key"])
+        if refusal:
+            # The pause can be lifted later, so a refused value must not stay in this task's resume list (a replay
+            # would apply it over the reviewer's next decision). End the task with the card kept; the router starts
+            # a fresh `approval` task, whose resume list is empty.
+            return {"approval_error": refusal, "status": "awaiting_approval"}
         ticket, name = state["ticket"], pending["tool"]
         event = {"action": decision.action, "tool": name, "tier": pending["tier"], "edited": decision.action == "edit",
                  "idempotency_key": pending["idempotency_key"]}
@@ -330,7 +339,8 @@ class AgentNodes:
         self.audit.append("approval", ticket["ticket_id"], **event)
         if decision.action == "reject":
             text = REJECTED_MESSAGE.format(feedback=decision.feedback.strip() or NO_FEEDBACK)
-            return {"messages": [tool_message(pending["call_id"], name, text, error=True)], "pending": None, "status": "running"}
+            return {"messages": [tool_message(pending["call_id"], name, text, error=True)], "pending": None,
+                    "status": "running", "approval_error": None}
 
         visible = model_visible(decision.edited_args) if decision.action == "edit" else dict(pending["args"])
         upd = {
@@ -339,19 +349,12 @@ class AgentNodes:
             "blocked_writes": list(state.get("blocked_writes") or []),
             "failure": state.get("failure"),
             "pending": None,
+            "approval_error": None,
         }
         msg = await self._run_write(pending, visible, ticket, upd)
         upd["messages"] = [msg]
         upd["status"] = "resolved" if name == "send_reply" and msg.status == "success" else "running"
         return upd
-
-    def _check_decision(self, raw: Any, pending: dict):
-        """parse_decision plus the R15 pause rule. Read-only (the flag and the audit log), so it is safe before
-        `interrupt()`."""
-        decision, error = parse_decision(raw, pending, self.tools)
-        if not error:
-            error = pause_refusal(decision.action, self.control, self.audit, pending["idempotency_key"])
-        return decision, error
 
     async def _run_write(self, pending: dict, visible: dict, ticket: dict, upd: dict) -> ToolMessage:
         """Execute the decided write with the trusted ids and the key stored at proposal time (never a new one)."""
@@ -373,6 +376,8 @@ class AgentNodes:
 
     @staticmethod
     def route_after_approval(state: AgentState) -> str:
+        if state.get("approval_error"):
+            return "approval"  # a decision refused by the pause: ask again in a fresh task
         if state.get("fallback"):
             return "error_fallback"
         return "save_memory" if state.get("status") == "resolved" else "agent"

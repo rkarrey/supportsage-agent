@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from .guards import validate_call
+from .guards import oversized_int, validate_call
 
 REJECTED_MESSAGE = "Rejected by the reviewer: {feedback}"
 NO_FEEDBACK = "no feedback given"
@@ -63,5 +63,7 @@ def decision_error(pending: dict, decision: Decision, tools: list) -> str | None
         return None
     if decision.edited_args is None:
         return "action 'edit' requires edited_args"
+    if oversized_int(decision.edited_args):  # the checkpointer cannot store it; checked before anything resumes
+        return "edited_args contain an integer too large to store (beyond 64 bits)"
     call = {"name": pending["tool"], "args": decision.edited_args, "id": pending["call_id"], "type": "tool_call"}
     return validate_call(call, tools)

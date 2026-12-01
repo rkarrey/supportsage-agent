@@ -42,6 +42,7 @@ class AgentState(TypedDict, total=False):
     evidence: list[dict]  # [{source_id, rerank_score}]
     tool_trace: list[dict]  # [{name, args, ok, error, attempts}]
     account: dict | None
+    approval_error: str | None  # why the last decision was refused (R15 pause); shown on the re-asked card
     pending: dict | None  # {tool, args (model-visible), call_id, idempotency_key, draft, tier, risk_reason}
     executed_writes: list[dict]  # [{tool, args (as executed), idempotency_key, ok, duplicate}], successful only
     escalation: dict | None  # {reason, low_confidence}

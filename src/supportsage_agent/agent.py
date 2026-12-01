@@ -95,7 +95,7 @@ def build_agent(
     g.add_conditional_edges("recall_memory", n.route_after_recall, ["agent", "escalate"])
     g.add_conditional_edges("agent", n.route_after_agent, ["tools", "error_fallback", "escalate", "save_memory"])
     g.add_conditional_edges("tools", n.route_after_tools, ["agent", "approval", "error_fallback", "escalate"])
-    g.add_conditional_edges("approval", n.route_after_approval, ["agent", "error_fallback", "save_memory"])
+    g.add_conditional_edges("approval", n.route_after_approval, ["approval", "agent", "error_fallback", "save_memory"])
     g.add_edge("error_fallback", "escalate")
     g.add_edge("escalate", "save_memory")
     g.add_edge("save_memory", END)
@@ -115,6 +115,7 @@ def initial_state(ticket: Ticket) -> AgentState:
         "tool_trace": [],
         "account": None,
         "pending": None,
+        "approval_error": None,
         "executed_writes": [],
         "escalation": None,
         "invalid_calls": 0,
@@ -180,7 +181,8 @@ async def _outcome(graph, config: dict, final) -> AgentResult:
 async def _invoke(graph, value, config: dict, audit: AuditLog) -> AgentResult:
     """Run the graph. Hitting the step limit, or any unexpected exception inside a node, escalates from the last
     checkpoint instead of raising, so no thread is left stuck `running`. Cancellation and other BaseExceptions (a
-    process dying) still propagate: the checkpoint then keeps the interrupt or step for recovery."""
+    process dying) still propagate: the checkpoint then keeps the interrupt or step for recovery. So does an
+    exception in `approval` after the pending write executed (round 2): the card stays resumable."""
     try:
         final = await graph.ainvoke(value, config)
     except GraphRecursionError:
@@ -189,6 +191,12 @@ async def _invoke(graph, value, config: dict, audit: AuditLog) -> AgentResult:
         snapshot = await graph.aget_state(config)
         if not snapshot.values:
             raise  # nothing was checkpointed: there is no thread to escalate
+        pending = snapshot.values.get("pending") or {}
+        if "approval" in snapshot.next and write_executed_event(audit, pending.get("idempotency_key")):
+            # The decided write already ran but the node's updates were lost. Escalating here would hide it (no
+            # executed_writes, no refund fact); re-raise and keep the card, so the crash-replay path (the same
+            # decision again) completes the ticket with exactly that one execution.
+            raise
         ticket_id = (snapshot.values.get("ticket") or {}).get("ticket_id", "unknown")
         audit.append("internal_error", ticket_id, error=type(exc).__name__, node=list(snapshot.next))
         try:

@@ -34,6 +34,20 @@ def refund_check(amount: object, limit: float) -> Literal["ok", "over_limit", "i
     return "over_limit" if amount > limit else "ok"
 
 
+_INT64 = 2**63
+
+
+def oversized_int(value: object) -> bool:
+    """True when the value holds (at any depth) an int the checkpointer cannot store (beyond 64 bits)."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return abs(value) >= _INT64
+    if isinstance(value, dict):
+        return any(oversized_int(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(oversized_int(v) for v in value)
+    return False
+
+
 def is_write(name: object) -> bool:
     """True only for the three write tools."""
     return isinstance(name, str) and name in WRITE_TOOLS

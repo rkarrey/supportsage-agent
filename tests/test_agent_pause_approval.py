@@ -77,6 +77,57 @@ def test_crash_replay_while_paused_completes_without_a_second_write(tmp_path):
     asyncio.run(go())
 
 
+async def _stale_approve_then(h, later):
+    """Approve through the direct graph path while paused (refused), lift the pause, then decide `later`."""
+    await h.run()
+    stale = await h.decide()
+    h.env.control.set_paused(True)
+    await h.graph.ainvoke(Command(resume=stale.model_dump()), {"configurable": {"thread_id": THREAD}})
+    _nothing_decided(h)
+    h.env.control.set_paused(False)
+    return await h.resume(await later())
+
+
+def test_stale_refused_approve_never_overrides_a_later_reject(tmp_path):
+    async def go():
+        async with harness(tmp_path, [ai(search()), ai(reply()), ai(text="Leaving it to a human.")]) as h:
+            result = await _stale_approve_then(h, lambda: h.decide(action="reject", feedback="No."))
+            assert [e["action"] for e in events_of(h.events(), "approval")] == ["reject"]
+            assert not events_of(h.events(), "write_executed")
+            assert result.status == "escalated"
+
+    asyncio.run(go())
+
+
+def test_stale_refused_approve_never_overrides_a_later_edit(tmp_path):
+    async def go():
+        async with harness(tmp_path, [ai(search()), ai(reply())]) as h:
+            result = await _stale_approve_then(h, lambda: h.decide(action="edit", edited_args={"text": "Edited."}))
+            assert [e["action"] for e in events_of(h.events(), "approval")] == ["edit"]
+            writes = events_of(h.events(), "write_executed")
+            assert len(writes) == 1 and writes[0]["args"]["text"] == "Edited."
+            assert result.status == "resolved"
+
+    asyncio.run(go())
+
+
+def test_replayed_wrong_id_approve_stays_refused_and_later_reject_applies(tmp_path):
+    """The id and malformed-value loops keep their re-interrupt: those checks do not depend on time, so the
+    refused value at resume index 0 fails again on replay and the next decision is the one applied."""
+
+    async def go():
+        async with harness(tmp_path, [ai(search()), ai(reply()), ai(text="Leaving it to a human.")]) as h:
+            await h.run()
+            wrong = (await h.decide()).model_copy(update={"approval_id": "another-card"})
+            await h.graph.ainvoke(Command(resume=wrong.model_dump()), {"configurable": {"thread_id": THREAD}})
+            _nothing_decided(h)
+            await h.resume(await h.decide(action="reject", feedback="No."))
+            assert [e["action"] for e in events_of(h.events(), "approval")] == ["reject"]
+            assert not events_of(h.events(), "write_executed")
+
+    asyncio.run(go())
+
+
 def test_direct_graph_resume_of_approve_while_paused_executes_nothing(tmp_path):
     async def go():
         async with harness(tmp_path, [ai(search()), ai(reply())]) as h:
