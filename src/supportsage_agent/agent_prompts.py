@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 SYSTEM_PROMPT = """You are a CloudDesk support agent helping a human support agent resolve one customer ticket.
 
 Rules:
@@ -39,9 +41,14 @@ Each fact is one line under 200 characters. Return an empty list when there is n
 Do not include ids, secrets or anything the customer did not state."""
 
 
-def system_prompt(memories: list[str]) -> str:
-    """The system prompt, with a short list of recalled facts when there are any."""
+DATE_LINE = "Today's date is {day} (UTC)."
+
+
+def system_prompt(memories: list[str], today: date | None = None) -> str:
+    """The system prompt: today's date when given (refund windows depend on it), then a short list of recalled
+    facts when there are any."""
+    prompt = SYSTEM_PROMPT if today is None else f"{SYSTEM_PROMPT}\n\n{DATE_LINE.format(day=today.isoformat())}"
     if not memories:
-        return SYSTEM_PROMPT
+        return prompt
     lines = "\n".join(f"- {m}" for m in memories)
-    return f"{SYSTEM_PROMPT}\n\n{MEMORY_HEADER}\n{lines}"
+    return f"{prompt}\n\n{MEMORY_HEADER}\n{lines}"

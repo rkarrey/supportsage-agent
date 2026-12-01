@@ -13,6 +13,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import Literal
 from weakref import WeakKeyDictionary
 
@@ -86,12 +87,16 @@ def build_agent(
     checkpointer,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     clock: Callable[[], float] = time.time,
+    today: Callable[[], date] | None = None,
 ) -> CompiledStateGraph:
     """Compile the agent graph. `sleep` is the retry backoff hook (tests pass a fake). `clock` returns epoch
     seconds for a ticket's start and finish (total time); node durations use `time.perf_counter` with the default
-    clock, and the injected clock otherwise, so a test controls both."""
+    clock, and the injected clock otherwise, so a test controls both. `today` returns the date stated in the system
+    prompt on each agent turn (default: the real UTC date)."""
     n = AgentNodes(settings, model, tools, memory, control, audit, sleep)
     n.clock = clock
+    if today is not None:
+        n.today = today
     timer = time.perf_counter if clock is time.time else clock
     g = StateGraph(AgentState)
     for name, node in (

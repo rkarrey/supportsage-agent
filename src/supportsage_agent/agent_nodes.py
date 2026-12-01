@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -69,6 +69,10 @@ __all__ = ["AgentNodes", "AgentState"]
 # ---- nodes ----
 
 
+def utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
 class AgentNodes:
     """Graph nodes and routers. Each node returns a partial state update."""
 
@@ -82,6 +86,7 @@ class AgentNodes:
         self.control = control  # the supervisor pause flag, read fresh at each check (never cached)
         self.audit = audit
         self.sleep = sleep
+        self.today = utc_today  # build_agent may replace it (tests); read on each agent turn, never stored
 
     # -- recall_memory (a new ticket while paused escalates here, before any model call) --
     def recall_memory(self, state: AgentState) -> dict:
@@ -95,7 +100,7 @@ class AgentNodes:
 
     # -- agent --
     async def agent(self, state: AgentState) -> dict:
-        prompt = [SystemMessage(system_prompt(state.get("memories") or [])), *state["messages"]]
+        prompt = [SystemMessage(system_prompt(state.get("memories") or [], self.today())), *state["messages"]]
         if is_plain(state["messages"][-1]):  # R18: we are here after a nudge; the correction is never stored
             prompt.append(HumanMessage(NUDGE_PROMPT))
         msg, exc = await call_model(self.bound, prompt, self.settings, self.sleep)
