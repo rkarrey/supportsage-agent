@@ -291,7 +291,7 @@ def test_approved_create_ticket_returns_to_agent_and_plain_reply_resolves(tmp_pa
 
 def test_plain_reply_without_executed_write_still_escalates(tmp_path):
     async def go():
-        async with harness(tmp_path, [ai(search()), ai(text="Not sure.")]) as h:
+        async with harness(tmp_path, [ai(search()), ai(text="Not sure."), ai(text="Not sure.")]) as h:
             result = await h.run()
             assert result.status == "escalated"
 

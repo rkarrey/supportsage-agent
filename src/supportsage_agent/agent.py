@@ -101,7 +101,7 @@ def build_agent(
         g.add_node(name, metered(name, node, timer))  # R16: per-node durations in state["metrics"]
     g.add_edge(START, "recall_memory")
     g.add_conditional_edges("recall_memory", n.route_after_recall, ["agent", "escalate"])
-    g.add_conditional_edges("agent", n.route_after_agent, ["tools", "error_fallback", "escalate", "save_memory"])
+    g.add_conditional_edges("agent", n.route_after_agent, ["agent", "tools", "error_fallback", "escalate", "save_memory"])
     g.add_conditional_edges("tools", n.route_after_tools, ["agent", "approval", "error_fallback", "escalate"])
     g.add_conditional_edges("approval", n.route_after_approval, ["approval", "agent", "error_fallback", "save_memory"])
     g.add_edge("error_fallback", "escalate")
@@ -136,6 +136,7 @@ def initial_state(ticket: Ticket, started_at: float | None = None) -> AgentState
         "packet": None,
         "metrics": empty_metrics(),
         "started_at": started_at,
+        "plain_nudges": 0,
     }
 
 

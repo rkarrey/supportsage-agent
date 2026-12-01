@@ -16,8 +16,11 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.types import interrupt
 
-from .agent_prompts import MEMORY_PROMPT, NOT_RUN_MESSAGE, SEARCH_CAP_MESSAGE, TICKET_TEMPLATE, system_prompt
+from .agent_prompts import (
+    MEMORY_PROMPT, NOT_RUN_MESSAGE, NUDGE_PROMPT, SEARCH_CAP_MESSAGE, TICKET_TEMPLATE, system_prompt,
+)
 from .agent_state import (
+    is_plain,
     DECLINED_REASON,
     PACKET_KEYS,
     SEARCH_CAP_ERROR,
@@ -93,6 +96,8 @@ class AgentNodes:
     # -- agent --
     async def agent(self, state: AgentState) -> dict:
         prompt = [SystemMessage(system_prompt(state.get("memories") or [])), *state["messages"]]
+        if is_plain(state["messages"][-1]):  # R18: we are here after a nudge; the correction is never stored
+            prompt.append(HumanMessage(NUDGE_PROMPT))
         msg, exc = await call_model(self.bound, prompt, self.settings, self.sleep)
         if msg is None:  # the chat model is down after retries: error_fallback, never a guess
             fb = chat_fallback(exc, self.settings.api_key)
@@ -107,8 +112,13 @@ class AgentNodes:
             elif state.get("executed_writes"):  # a decided write already ran: the agent is done (R11)
                 update["status"] = "resolved"
             else:
-                update["escalation"] = escalation(DECLINED_REASON, low_confidence=True)
-                update["best_guess"] = message_text(msg) or None
+                good = evidence_ok(state.get("best_rerank"), self.settings.min_rerank_score)
+                if good and not state.get("plain_nudges", 0):  # R18: ask once more to call send_reply
+                    update["plain_nudges"] = 1
+                    self.audit.append("nudge", state["ticket"]["ticket_id"], best_rerank=state.get("best_rerank"))
+                else:
+                    update["escalation"] = escalation(DECLINED_REASON, low_confidence=not good)
+                    update["best_guess"] = message_text(msg) or None
         return update
 
     @staticmethod
@@ -117,7 +127,9 @@ class AgentNodes:
             return "error_fallback"
         if state.get("status") == "resolved":
             return "save_memory"
-        return "escalate" if state.get("escalation") else "tools"
+        if state.get("escalation"):
+            return "escalate"
+        return "agent" if is_plain(state["messages"][-1]) else "tools"  # a plain answer here was just nudged
 
     # -- tools --
     async def tools_node(self, state: AgentState) -> dict:

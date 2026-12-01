@@ -22,6 +22,11 @@ from supportsage_agent.tool_loader import open_tools
 from supportsage_agent.toolbox import ToolBox
 
 
+class ScriptExhausted(BaseException):
+    """The scripted model ran out of responses. A BaseException, so the graph's retry and safety nets (which catch
+    Exception) can never turn a test's missing script line into a "chat model unavailable" escalation."""
+
+
 class ScriptedChatModel(BaseChatModel):
     """Replays scripted AIMessages in order (an item that is an exception is raised instead). `bind_tools`
     returns itself and records the specs.
@@ -50,12 +55,19 @@ class ScriptedChatModel(BaseChatModel):
     def _generate(self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs) -> ChatResult:
         self.calls.append(list(messages))
         if not self.script:
-            raise AssertionError("ScriptedChatModel: script exhausted")
+            raise ScriptExhausted("ScriptedChatModel: script exhausted")
         item = self.script.pop(0)
         if isinstance(item, BaseException):  # a scripted model failure (for example the provider is down)
             raise item
         msg = item.model_copy(deep=True)
         return ChatResult(generations=[ChatGeneration(message=msg)])
+
+    async def ainvoke(self, input, config=None, **kwargs):  # type: ignore[override]
+        # Raised here, outside LangChain's generate machinery (which turns a BaseException from _agenerate into an
+        # AttributeError), so an exhausted script fails the test instead of looking like a chat-model outage.
+        if not self.script:
+            raise ScriptExhausted("ScriptedChatModel: script exhausted")
+        return await super().ainvoke(input, config, **kwargs)
 
     def with_structured_output(self, schema, **kwargs):  # type: ignore[override]
         def next_item(messages):

@@ -108,7 +108,7 @@ def test_run_ticket_on_existing_thread_raises_and_changes_nothing(tmp_path):
 def test_every_tool_call_answered_once_after_each_decision(tmp_path, action):
     async def go():
         script = [ai(search()), ai(reply("w1"), tool_call("create_ticket", "w2", summary="s", priority="low")),
-                  ai(text="Leaving this to a human.")]
+                  ai(text="Leaving this to a human."), ai(text="Leaving this to a human.")]  # R18: one nudge
         async with harness(tmp_path, script) as h:
             await h.run()
             edited = {"text": "Edited."} if action == "edit" else None

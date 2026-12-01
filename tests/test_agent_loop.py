@@ -207,7 +207,7 @@ def test_model_never_sees_customer_id_argument(tmp_path):
 
 def test_agent_finishing_without_write_escalates_with_best_guess(tmp_path):
     script = [ai(tool_call("search_kb", "s1", query="q")), ai(text="It might be a billing sync delay.")]
-    out = run(tmp_path, script, batches=[[1.0]])
+    out = run(tmp_path, script, batches=[[-5.0]])  # weak evidence: no R18 nudge, escalated at once
     assert out.result.status == "escalated"
     packet = out.result.packet
     assert packet.reason == "agent could not answer from the retrieved passages"
@@ -294,7 +294,7 @@ def test_failed_read_after_retries_is_recorded_and_returned_as_error(tmp_path, m
 
 def test_audit_events_are_written(tmp_path):
     script = [ai(tool_call("search_kb", "s1", query="q")), ai(text="unsure")]
-    out = run(tmp_path, script, batches=[[1.0]])
+    out = run(tmp_path, script, batches=[[-5.0]])  # weak evidence: no R18 nudge
     types = [e["type"] for e in out.events]
     assert types[0] == "ticket_started"
     assert out.events[0]["ticket_id"] == "TCK-9001" and out.events[0]["customer_id"] == "CUST-1001"

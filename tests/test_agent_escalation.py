@@ -20,8 +20,11 @@ class MailDown(ToolBox):
 
 # name -> (script, harness kwargs, setup, decide_first, expected reason, expected low_confidence)
 PATHS = {
-    "declined": ([ai(search()), ai(text="Not sure.")], {}, None, False,
-                 "agent could not answer from the retrieved passages", True),
+    # R18: with good evidence a plain answer is nudged once; a second plain answer is declined, not low confidence
+    "declined": ([ai(search()), ai(text="Not sure."), ai(text="Not sure.")], {}, None, False,
+                 "agent could not answer from the retrieved passages", False),
+    "declined_weak": ([ai(search()), ai(text="Not sure.")], {"batches": ([-9.0],)}, None, False,
+                      "agent could not answer from the retrieved passages", True),
     "weak_evidence": ([ai(search()), ai(reply())], {"batches": ([-9.0],)}, None, False,
                       "weak evidence: best rerank score -9.00 below -3.0", True),
     "read_failure": ([ai(tool_call("get_account", "r1"))], {}, "fail_account", False,
@@ -87,7 +90,7 @@ def test_save_memory_still_runs_after_a_failure_escalation(tmp_path, monkeypatch
 
 def test_escalation_outcome_saved_as_memory_fact(tmp_path):
     async def go():
-        async with harness(tmp_path, [ai(search()), ai(text="Not sure.")]) as h:
+        async with harness(tmp_path, [ai(search()), ai(text="Not sure."), ai(text="Not sure.")]) as h:
             result = await h.run()
             updated = record_reviewer_outcome(result.packet, h.env.audit, h.env.memory, "guess_right", "close enough")
             assert updated.outcome == {"value": "guess_right", "note": "close enough"}
@@ -107,7 +110,7 @@ class BrokenMemory:
 
 def test_failing_memory_save_never_fails_outcome_recording(tmp_path):
     async def go():
-        async with harness(tmp_path, [ai(search()), ai(text="Not sure.")]) as h:
+        async with harness(tmp_path, [ai(search()), ai(text="Not sure."), ai(text="Not sure.")]) as h:
             result = await h.run()
             updated = record_reviewer_outcome(result.packet, h.env.audit, BrokenMemory(), "reassigned")
             assert updated.outcome == {"value": "reassigned", "note": ""}
@@ -120,7 +123,7 @@ def test_failing_memory_save_never_fails_outcome_recording(tmp_path):
 
 def test_outcome_with_unknown_value_raises_and_saves_nothing(tmp_path):
     async def go():
-        async with harness(tmp_path, [ai(search()), ai(text="Not sure.")]) as h:
+        async with harness(tmp_path, [ai(search()), ai(text="Not sure."), ai(text="Not sure.")]) as h:
             result = await h.run()
             with pytest.raises(ValueError):
                 record_reviewer_outcome(result.packet, h.env.audit, h.env.memory, "bogus")

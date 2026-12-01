@@ -90,7 +90,7 @@ async def _stale_approve_then(h, later):
 
 def test_stale_refused_approve_never_overrides_a_later_reject(tmp_path):
     async def go():
-        async with harness(tmp_path, [ai(search()), ai(reply()), ai(text="Leaving it to a human.")]) as h:
+        async with harness(tmp_path, [ai(search()), ai(reply()), ai(text="Leaving it to a human."), ai(text="Leaving it to a human.")]) as h:
             result = await _stale_approve_then(h, lambda: h.decide(action="reject", feedback="No."))
             assert [e["action"] for e in events_of(h.events(), "approval")] == ["reject"]
             assert not events_of(h.events(), "write_executed")
@@ -116,7 +116,7 @@ def test_replayed_wrong_id_approve_stays_refused_and_later_reject_applies(tmp_pa
     refused value at resume index 0 fails again on replay and the next decision is the one applied."""
 
     async def go():
-        async with harness(tmp_path, [ai(search()), ai(reply()), ai(text="Leaving it to a human.")]) as h:
+        async with harness(tmp_path, [ai(search()), ai(reply()), ai(text="Leaving it to a human."), ai(text="Leaving it to a human.")]) as h:
             await h.run()
             wrong = (await h.decide()).model_copy(update={"approval_id": "another-card"})
             await h.graph.ainvoke(Command(resume=wrong.model_dump()), {"configurable": {"thread_id": THREAD}})

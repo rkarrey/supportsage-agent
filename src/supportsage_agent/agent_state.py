@@ -56,6 +56,7 @@ class AgentState(TypedDict, total=False):
     packet: dict | None  # HandoffPacket.model_dump()
     metrics: dict  # {node_seconds: {node: seconds}, tokens_in, tokens_out} (metering.py, R16)
     started_at: float | None  # epoch seconds when run_ticket started the ticket (total time includes human waits)
+    plain_nudges: int  # R18: plain-text answers nudged towards send_reply (at most 1); read with .get(..., 0)
 
 
 # ---- small helpers ----
@@ -63,6 +64,11 @@ class AgentState(TypedDict, total=False):
 
 def finite_float(value: Any) -> float | None:
     return value if isinstance(value, float) and math.isfinite(value) else None
+
+
+def is_plain(msg: Any) -> bool:
+    """An AI message with no tool calls (valid or invalid): a plain-text answer."""
+    return isinstance(msg, AIMessage) and not msg.tool_calls and not msg.invalid_tool_calls
 
 
 def message_text(msg: BaseMessage) -> str:
