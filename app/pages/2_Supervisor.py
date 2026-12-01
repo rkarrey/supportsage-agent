@@ -17,7 +17,7 @@ import streamlit as st  # noqa: E402
 
 import ui_helpers as ui  # noqa: E402
 from supportsage_agent.audit import AuditLog  # noqa: E402
-from supportsage_agent.control import ControlFlags  # noqa: E402
+from supportsage_agent.control import control_flags  # noqa: E402
 from supportsage_agent.metrics import compute_signals, recent_runs, summarize_runs  # noqa: E402
 
 TARGET_S = 120.0  # spec 5.8: under 2 minutes, total time including human approval
@@ -30,7 +30,7 @@ SIGNALS = (
 
 st.set_page_config(page_title="SupportSage Supervisor", layout="wide")
 settings = ui.get_settings()
-flags = ControlFlags(settings.state_db)
+flags = control_flags(settings)
 
 st.title("Supervisor panel")
 st.caption("Reads the audit log and the pause flag. The panel warns; it never pauses the agent by itself.")

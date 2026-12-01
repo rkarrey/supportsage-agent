@@ -164,3 +164,40 @@ def test_in_process_without_toolbox_uses_given_settings(settings):
     assert raw["ok"] is True
     events = AuditLog(settings.audit_path).read()
     assert [e["type"] for e in events] == ["ticket_started", "write_executed"]
+
+
+def test_lazy_retriever_builds_once_under_concurrent_first_calls(monkeypatch):
+    """N4: FastMCP runs sync tools in a thread pool; a ticket's first search during the warm-up must not build a
+    second retriever."""
+    import threading
+    import time
+
+    from mcp_server import server
+    from supportsage_agent.retrieval import retriever as retriever_module
+
+    builds = []
+
+    class Built:
+        def retrieve(self, query, mode="hybrid_rerank"):
+            return query
+
+    def slow_build(settings):
+        builds.append(1)
+        time.sleep(0.3)  # long enough for the second thread to arrive while the first is building
+        return Built()
+
+    monkeypatch.setattr(retriever_module, "build_retriever", slow_build)
+    lazy = server.LazyRetriever(Settings())
+    gate = threading.Barrier(2, timeout=10)
+    out = []
+
+    def call():
+        gate.wait()
+        out.append(lazy.retrieve("q"))
+
+    threads = [threading.Thread(target=call) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert out == ["q", "q"] and len(builds) == 1

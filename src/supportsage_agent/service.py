@@ -20,6 +20,7 @@ import asyncio
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import AsyncExitStack, contextmanager
 from datetime import datetime
 from typing import Any
@@ -34,12 +35,12 @@ from .agent import (
 )
 from .audit import AuditLog
 from .config import get_settings
-from .control import ControlFlags
+from .control import control_flags
 from .handoff import OUTCOME_VALUES, HandoffPacket
 from .memory import CustomerMemory
 from .metering import FINAL_STATUSES, record_finish
 from .service_runtime import CallTimeout, LoopRuntime, ServiceClosedError
-from .tool_loader import open_tools
+from .tool_loader import as_tool_result, open_tools
 from .toolbox import ToolBox
 
 __all__ = ["AgentService", "CallTimeout", "INTERRUPTED_REASON", "ServiceClosedError", "WARMUP_QUERY"]
@@ -86,6 +87,8 @@ class AgentService(LoopRuntime):
         start_timeout_s: float = 120.0,
         close_timeout_s: float = 30.0,
         warmup: bool | None = None,
+        stale_margin_s: float = 30.0,
+        clock: Callable[[], float] = time.time,
     ):
         if (toolbox is not None or retriever is not None) and not in_process:
             raise ValueError("toolbox and retriever can only be injected with in_process=True")
@@ -101,6 +104,11 @@ class AgentService(LoopRuntime):
         self._busy: dict[str, int] = {}  # ticket id -> runs or decisions in flight in this service (loop only)
         self._runs: dict[str, asyncio.Task] = {}  # ticket id -> the task of its start_ticket run
         self._graph = None
+        # N1: a stalled thread may belong to a run live in another runtime (another process, or an older instance
+        # after st.cache_resource was cleared). Escalate it only when its last checkpoint is older than
+        # call_timeout_s + stale_margin_s: no live run outlives its own call timeout (same timeout everywhere).
+        self.stale_margin_s = stale_margin_s
+        self._clock = clock
         # R18: one warm-up search after start. None means on over MCP and off in process (tests, development).
         self._warmup = (not in_process) if warmup is None else bool(warmup)
         self.warmup_state = "pending" if self._warmup else "off"  # pending | running | done | failed: <Type> | cancelled
@@ -130,7 +138,7 @@ class AgentService(LoopRuntime):
         self._tools = list(tools)
         self._audit = AuditLog(s.audit_path)
         self._memory = CustomerMemory(s.memory_db, recall_limit=s.memory_recall, ttl_days=s.memory_ttl_days)
-        self._control = ControlFlags(s.state_db)
+        self._control = control_flags(s)  # R19: its own file, never the checkpointer's
         model = self._model if self._model is not None else make_chat_model(s)
         self._graph = build_agent(s, model, self._tools, self._memory, self._control, self._audit, saver)
 
@@ -150,13 +158,18 @@ class AgentService(LoopRuntime):
         self.warmup_state = "running"
         started = time.monotonic()
         try:
-            await asyncio.wait_for(tool.ainvoke({"query": WARMUP_QUERY}), self.settings.warmup_timeout_s)
+            raw = await asyncio.wait_for(tool.ainvoke({"query": WARMUP_QUERY}), self.settings.warmup_timeout_s)
         except asyncio.CancelledError:
             self.warmup_state = "cancelled"
             raise
         except Exception as exc:  # noqa: BLE001 - best effort; the first ticket just pays the cold start
             self.warmup_state = f"failed: {type(exc).__name__}"
             _LOG.warning("warm-up search failed: %s", type(exc).__name__)
+            return
+        result = as_tool_result(raw)
+        if not result.ok:  # the tool answered, but the search failed: report its error code only
+            self.warmup_state = f"failed: {result.error}"
+            _LOG.warning("warm-up search failed: %s", result.error)
             return
         self.warmup_state = "done"
         self.warmup_seconds = time.monotonic() - started
@@ -362,8 +375,10 @@ class AgentService(LoopRuntime):
         """Finish what an earlier run left open, for every started ticket with no `ticket_finished` event and no run
         or decision in flight in this service: a final thread gets its missing `ticket_finished` (finish time = the
         final checkpoint's `created_at`, so `total_seconds` is not inflated by the delay), and a thread that stopped
-        short of an approval card or a final status is escalated as an interrupted run. Runs once at start; returns
-        how many tickets were finished."""
+        short of an approval card or a final status is escalated as an interrupted run, once its last checkpoint is
+        older than `call_timeout_s + stale_margin_s` (N1: younger ones may be live in another runtime and are left for
+        a later call). Runs once at start and is safe to call again (the sidebar's "Recover interrupted runs");
+        returns how many tickets were finished."""
         return self._call(self._reconcile)
 
     async def _reconcile(self) -> int:
@@ -375,6 +390,9 @@ class AgentService(LoopRuntime):
             if not snap.values or snap.interrupts:
                 continue
             if snap.next:
+                created = _epoch(snap.created_at)
+                if created is not None and self._clock() - created <= self.call_timeout_s + self.stale_margin_s:
+                    continue  # too young to be dead: maybe live elsewhere; a later reconcile picks it up
                 if await escalate_stalled(self._graph, ticket_id, self.settings, INTERRUPTED_REASON) is not None:
                     count += 1
                 continue

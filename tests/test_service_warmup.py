@@ -74,3 +74,21 @@ def test_warmup_is_off_by_default_in_process(tmp_path):
     finally:
         svc.close()
     assert box.queries == []
+
+
+class FailingSearchToolBox(ToolBox):
+    def search_kb(self, query: str):
+        from supportsage_agent.results import ToolResult
+
+        return ToolResult(ok=False, error="index_missing", retryable=False)
+
+
+def test_warmup_reports_a_failed_search_result_as_failed(tmp_path):
+    settings = make_settings(tmp_path)
+    box = FailingSearchToolBox(settings, StubRetriever(), AuditLog(settings.audit_path))
+    svc = AgentService(settings, in_process=True, toolbox=box, model=ScriptedChatModel([]), warmup=True)
+    try:
+        assert wait_for(lambda: svc.warmup_state not in ("pending", "running"))
+        assert svc.warmup_state == "failed: index_missing"
+    finally:
+        svc.close()

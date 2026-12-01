@@ -17,7 +17,7 @@ from langchain_core.messages import ToolMessage
 
 from supportsage_agent.agent import Decision
 from supportsage_agent.audit import AuditLog
-from supportsage_agent.control import ControlFlags
+from supportsage_agent.control import control_flags
 from supportsage_agent.memory import CustomerMemory
 from supportsage_agent import service as service_module
 from supportsage_agent.service import AgentService
@@ -232,7 +232,7 @@ def test_pause_refuses_approve_but_allows_reject(tmp_path):
         result = svc.start_ticket(CUSTOMER, TEXT)
         svc.pause(True)
         assert svc.is_paused() is True
-        assert ControlFlags(make_settings(tmp_path).state_db).is_paused() is True
+        assert control_flags(make_settings(tmp_path)).is_paused() is True
         with pytest.raises(ValueError, match="pause"):
             svc.decide(result.ticket_id, approve(result.pending))
         assert svc.get_ticket(result.ticket_id).status == "awaiting_approval"

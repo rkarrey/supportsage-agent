@@ -44,6 +44,7 @@ class Settings:
     audit_path: Path = PROJECT_ROOT / "data" / "audit" / "audit.jsonl"  # git-ignored
     state_db: Path = PROJECT_ROOT / "data" / "state" / "state.sqlite"  # git-ignored
     memory_db: Path = PROJECT_ROOT / "data" / "state" / "memory.sqlite"  # git-ignored
+    control_db: Path = PROJECT_ROOT / "data" / "state" / "control.sqlite"  # pause flag, own file (R19); git-ignored
 
     # Retrieval settings (starting points; tuned in the iterations, see docs/decision-log.md)
     chunk_size: int = 500

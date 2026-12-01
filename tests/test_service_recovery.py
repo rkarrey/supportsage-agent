@@ -4,6 +4,7 @@ without an approval card or a final status (timed out, or cancelled by close) ar
 import concurrent.futures
 import re
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -102,9 +103,18 @@ def test_run_cancelled_by_close_is_escalated_at_the_next_start_and_a_running_one
     assert isinstance(outcome.get("error"), concurrent.futures.CancelledError)
     assert not events_of(events(tmp_path), "escalation")
 
-    svc = AgentService(settings, in_process=True, model=PolicyModel(), retriever=StubRetriever())
+    # N1: a stalled thread is escalated only once its last checkpoint is older than call_timeout_s + margin (no live
+    # run, in any runtime, can outlive its own call timeout). Young at start: left alone; an hour later: escalated.
+    later = {"offset": 0.0}
+    svc = AgentService(settings, in_process=True, model=PolicyModel(), retriever=StubRetriever(),
+                       clock=lambda: time.time() + later["offset"])
     try:
-        assert svc.reconciled_at_start == 1
+        assert svc.reconciled_at_start == 0
+        assert svc.get_ticket("TCK-STALL") is None and not events_of(events(tmp_path), "escalation")
+        later["offset"] = svc.call_timeout_s + 20  # still inside the 30 s margin (10 s slack for the test itself)
+        assert svc.reconcile_finishes() == 0
+        later["offset"] = svc.call_timeout_s + 31
+        assert svc.reconcile_finishes() == 1
         result = svc.get_ticket("TCK-STALL")
         assert result.status == "escalated" and result.packet.reason == INTERRUPTED_REASON
         assert svc.reconcile_finishes() == 0
@@ -128,4 +138,27 @@ def test_a_held_run_completes_normally_after_a_reconcile(tmp_path):
         model.gate.set()
         pool.shutdown(wait=True)
         svc.close()
+    assert not events_of(events(tmp_path), "escalation")
+
+
+def test_a_run_live_in_a_second_service_on_the_same_files_is_not_touched(tmp_path):
+    settings = make_settings(tmp_path)
+    model = PolicyModel(entered=threading.Event(), gate=threading.Event())
+    first = AgentService(settings, in_process=True, model=model, retriever=StubRetriever([GOOD]))
+    pool = concurrent.futures.ThreadPoolExecutor(1)
+    second = None
+    try:
+        fut = pool.submit(first.start_ticket, CUSTOMER, TEXT, "TCK-LIVE")
+        assert model.entered.wait(20)
+        second = AgentService(settings, in_process=True, model=PolicyModel(), retriever=StubRetriever())
+        assert second.reconciled_at_start == 0 and second.reconcile_finishes() == 0
+        model.gate.set()
+        assert fut.result(timeout=30).status == "awaiting_approval"
+        assert second.get_ticket("TCK-LIVE").status == "awaiting_approval"
+    finally:
+        model.gate.set()
+        pool.shutdown(wait=True)
+        first.close()
+        if second is not None:
+            second.close()
     assert not events_of(events(tmp_path), "escalation")

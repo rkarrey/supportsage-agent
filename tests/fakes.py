@@ -16,7 +16,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from supportsage_agent.audit import AuditLog
 from supportsage_agent.config import Settings
-from supportsage_agent.control import ControlFlags
+from supportsage_agent.control import ControlFlags, control_flags
 from supportsage_agent.memory import CustomerMemory
 from supportsage_agent.tool_loader import open_tools
 from supportsage_agent.toolbox import ToolBox
@@ -120,6 +120,7 @@ def make_settings(tmp_path: Path) -> Settings:
         audit_path=tmp_path / "audit.jsonl",
         memory_db=tmp_path / "memory.sqlite",
         state_db=tmp_path / "state.sqlite",
+        control_db=tmp_path / "control.sqlite",
     )
 
 
@@ -145,7 +146,7 @@ async def agent_env(tmp_path: Path, batches: list[list[Any]] | None = None, tool
     retriever = StubRetriever(batches)
     box = toolbox_cls(settings, retriever, audit)
     memory = CustomerMemory(settings.memory_db, recall_limit=settings.memory_recall, ttl_days=settings.memory_ttl_days)
-    control = ControlFlags(settings.state_db)
+    control = control_flags(settings)
     async with open_tools(settings, in_process=True, toolbox=box) as tools:
         yield AgentEnv(settings, audit, memory, control, retriever, list(tools), InMemorySaver())
 

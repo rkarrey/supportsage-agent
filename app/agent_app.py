@@ -73,6 +73,13 @@ with st.sidebar:
         st.caption("No handoff cards waiting for an outcome.")
     ticket_buttons(awaiting or [], "handoff", lambda i: ui.short(i["reason"], 40))
     st.button("Clear view", on_click=open_ticket, args=(None,))
+    if st.button("Recover interrupted runs", help="Escalate runs that stopped without finishing (older than the "
+                 "service's call timeout plus a margin) and record missing finish events."):
+        count, error = ui.safe_call(service.reconcile_finishes)
+        if error:
+            st.error(ui.esc(error))
+        else:
+            st.caption(f"Recovered {count} ticket(s).")
 
 # ---- ticket form ----
 st.title("SupportSage Agent")

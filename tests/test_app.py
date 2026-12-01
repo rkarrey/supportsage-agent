@@ -6,7 +6,7 @@ import inspect
 import pytest
 
 from supportsage_agent.agent import Decision
-from supportsage_agent.control import ControlFlags
+from supportsage_agent.control import control_flags
 from supportsage_agent.service import AgentService, CallTimeout
 from tests import app_support
 from tests.app_support import CARD, FakeService, button, chat, submit, texts
@@ -15,7 +15,7 @@ settings = app_support.settings  # fixtures
 fake = app_support.fake
 
 PAGE_METHODS = ("new_ticket_id", "start_ticket", "decide", "get_ticket", "list_pending", "list_awaiting_outcome",
-                "record_outcome", "run_info")
+                "record_outcome", "run_info", "reconcile_finishes")
 
 
 @pytest.mark.parametrize("name", PAGE_METHODS)
@@ -155,7 +155,7 @@ def test_reopen_from_open_tickets_and_from_the_awaiting_outcome_list(fake):
 
 def test_pause_indicator_reads_the_flag(fake, settings):
     fake()
-    ControlFlags(settings.state_db).set_paused(True)
+    control_flags(settings).set_paused(True)
     at = chat()
     assert "Supervisor pause is ON: new tickets will be escalated" in texts(at.sidebar.warning)
 
@@ -164,3 +164,11 @@ def test_a_failing_service_call_shows_a_friendly_error(fake):
     fake(list_error=CallTimeout("the agent service call did not finish in 5 s"))
     at = chat()
     assert any("did not finish" in t for t in texts(at.sidebar.error))
+
+
+def test_recover_interrupted_runs_button_calls_reconcile(fake):
+    svc = fake()
+    at = chat()
+    next(b for b in at.sidebar.button if b.label == "Recover interrupted runs").click().run()
+    assert svc.reconciled == 1
+    assert any("Recovered 0 ticket(s)" in t for t in texts(at.sidebar.caption))

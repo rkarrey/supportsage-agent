@@ -3,7 +3,7 @@
 from streamlit.testing.v1 import AppTest
 
 from supportsage_agent.audit import AuditLog
-from supportsage_agent.control import ControlFlags
+from supportsage_agent.control import control_flags
 from tests import app_support
 from tests.app_support import SUPERVISOR, TIMEOUT, texts
 
@@ -46,10 +46,10 @@ def test_pause_toggle_writes_the_flag(settings):
     at = AppTest.from_file(SUPERVISOR, default_timeout=TIMEOUT).run()
     at.toggle(key="pause_toggle").set_value(True).run()
     assert not at.exception
-    assert ControlFlags(settings.state_db).is_paused() is True
+    assert control_flags(settings).is_paused() is True
     assert "Paused" in [m.value for m in at.metric]
     at.toggle(key="pause_toggle").set_value(False).run()
-    assert ControlFlags(settings.state_db).is_paused() is False
+    assert control_flags(settings).is_paused() is False
 
 
 def test_corrupt_audit_log_shows_an_error_and_still_renders(settings):

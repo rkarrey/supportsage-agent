@@ -45,6 +45,7 @@ class FakeService:
         self.decisions: list = []
         self.outcomes: list = []
         self.started: list = []
+        self.reconciled = 0
         self.ids = iter(f"TCK-FAKE{n:04d}" for n in range(1, 100))
 
     def new_ticket_id(self):
@@ -88,6 +89,10 @@ class FakeService:
     def list_awaiting_outcome(self, timeout=None):
         return [{"ticket_id": t, "customer_id": "CUST-1002", "reason": r.packet.reason}
                 for t, r in self.results.items() if r.status == "escalated" and r.packet.outcome is None]
+
+    def reconcile_finishes(self):
+        self.reconciled += 1
+        return 0
 
     def run_info(self, ticket_id):
         return {"writes": [{"tool": "send_reply", "args": {"text": "We refunded the duplicate charge."}}],

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -35,12 +36,15 @@ class LazyRetriever:
     def __init__(self, settings: Settings):
         self._settings = settings
         self._retriever = None
+        self._lock = threading.Lock()  # FastMCP runs sync tools in a thread pool: build at most once
 
     def retrieve(self, query: str, mode: str = "hybrid_rerank"):
         if self._retriever is None:
-            from supportsage_agent.retrieval.retriever import build_retriever
+            with self._lock:
+                if self._retriever is None:  # double check: another thread may have built it while we waited
+                    from supportsage_agent.retrieval.retriever import build_retriever
 
-            self._retriever = build_retriever(self._settings)
+                    self._retriever = build_retriever(self._settings)
         return self._retriever.retrieve(query, mode=mode)
 
 

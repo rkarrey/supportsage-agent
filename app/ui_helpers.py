@@ -17,7 +17,7 @@ import streamlit as st
 from langchain_core.messages import AIMessage, ToolMessage
 
 from supportsage_agent import config
-from supportsage_agent.control import ControlFlags
+from supportsage_agent.control import control_flags
 from supportsage_agent.guards import INJECTED
 from supportsage_agent.service_runtime import ServiceClosedError
 
@@ -131,7 +131,7 @@ def read_pause(settings) -> tuple[bool, str | None]:
     """The supervisor pause flag, read directly from SQLite (cheap, no service call). An unreadable flag counts as
     paused, as it does for the agent (fail closed)."""
     try:
-        return ControlFlags(settings.state_db).is_paused(), None
+        return control_flags(settings).is_paused(), None
     except Exception as exc:  # noqa: BLE001 - shown on the page, type only
         return True, f"The pause flag cannot be read ({type(exc).__name__}); the agent treats this as paused."
 

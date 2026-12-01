@@ -9,7 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from supportsage_agent.agent import resume_ticket
-from supportsage_agent.control import ControlFlags
+from supportsage_agent.control import control_flags
 from supportsage_agent.toolbox import ToolBox
 from tests.approval_harness import (
     THREAD,
@@ -148,7 +148,7 @@ class PausesOnAccountRead(ToolBox):
     """The supervisor switches the pause on while the agent is reading the account."""
 
     def get_account(self, customer_id):
-        ControlFlags(self.settings.state_db).set_paused(True)
+        control_flags(self.settings).set_paused(True)
         return super().get_account(customer_id)
 
 
