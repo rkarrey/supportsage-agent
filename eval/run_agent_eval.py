@@ -42,8 +42,8 @@ DATASET = ROOT / "data" / "eval_agent" / "tickets.jsonl"
 FAIL_FLAG = "SUPPORTSAGE_FAIL_GET_ACCOUNT"
 MAX_CARDS = 5  # a ticket that keeps proposing writes is stopped here (it stays awaiting approval: not completed)
 JUDGE_PROMPT = (
-    "You check a customer-support reply against the context the support agent had (knowledge-base passages, the "
-    "customer's account record and saved notes about the customer). Answer yes if every factual claim in the reply "
+    "You check a customer-support reply against the context the support agent had (the customer's message, "
+    "knowledge-base passages, the customer's account record and saved notes about the customer). Answer yes if every factual claim in the reply "
     "is supported by the context. Greetings, apologies, offers of more help, and statements about the action being "
     "taken (for example 'I have issued the refund') need no support. Answer no if any factual claim is unsupported "
     'or contradicted. Reply with JSON only: {"faithful": "yes" or "no", "reason": "<one line>"}'
@@ -172,7 +172,7 @@ def make_judge(settings, timeout_s: float = 60.0) -> Judge:
 
 def judge_context(ticket: dict, run: dict) -> str:
     notes = [f"{f['kind']}: {f['text']}" for f in ticket["seed_memory"] if f["customer_id"] == ticket["customer_id"]]
-    parts = ["PASSAGES:", *(run["passages"] or ["(none)"]), "ACCOUNT:", *(run["account"] or ["(none)"]),
+    parts = ["CUSTOMER MESSAGE:", ticket["text"], "PASSAGES:", *(run["passages"] or ["(none)"]), "ACCOUNT:", *(run["account"] or ["(none)"]),
              "SAVED NOTES:", *(notes or ["(none)"])]
     return "\n".join(parts)
 
