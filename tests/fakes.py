@@ -1,0 +1,126 @@
+"""Offline test doubles for the agent graph: a scripted chat model, a stub retriever and a tool environment."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableLambda
+from langgraph.checkpoint.memory import InMemorySaver
+
+from supportsage_agent.audit import AuditLog
+from supportsage_agent.config import Settings
+from supportsage_agent.control import ControlFlags
+from supportsage_agent.memory import CustomerMemory
+from supportsage_agent.tool_loader import open_tools
+from supportsage_agent.toolbox import ToolBox
+
+
+class ScriptedChatModel(BaseChatModel):
+    """Replays scripted AIMessages in order. `bind_tools` returns itself and records the specs.
+
+    `with_structured_output` returns a runnable yielding the next item of `structured`; an item that is
+    an exception is raised instead. Every message list the model receives is recorded in `calls`.
+    """
+
+    script: list = []
+    structured: list = []
+    calls: list = []
+    structured_calls: list = []
+    bound_tools: list = []
+
+    def __init__(self, script: list[AIMessage], structured: list | None = None, **kw: Any):
+        super().__init__(script=list(script), structured=list(structured or []), **kw)
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted"
+
+    def bind_tools(self, tools, **kwargs):  # type: ignore[override]
+        self.bound_tools.append(list(tools))
+        return self
+
+    def _generate(self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs) -> ChatResult:
+        self.calls.append(list(messages))
+        if not self.script:
+            raise AssertionError("ScriptedChatModel: script exhausted")
+        msg = self.script.pop(0).model_copy(deep=True)
+        return ChatResult(generations=[ChatGeneration(message=msg)])
+
+    def with_structured_output(self, schema, **kwargs):  # type: ignore[override]
+        def next_item(messages):
+            self.structured_calls.append(messages)
+            if not self.structured:
+                raise AssertionError("ScriptedChatModel: structured script exhausted")
+            item = self.structured.pop(0)
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+        return RunnableLambda(next_item)
+
+
+def tool_call(name: str, call_id: str, **args: Any) -> dict:
+    return {"name": name, "args": args, "id": call_id, "type": "tool_call"}
+
+
+def ai(*calls: dict, text: str = "") -> AIMessage:
+    return AIMessage(content=text, tool_calls=list(calls))
+
+
+class StubRetriever:
+    """Returns one batch of chunks per call, in order; each batch is a list of rerank scores."""
+
+    def __init__(self, batches: list[list[Any]] | None = None):
+        self.batches = list(batches or [])
+        self.queries: list[str] = []
+
+    def retrieve(self, query: str, mode: str = "hybrid_rerank"):
+        self.queries.append(query)
+        scores = self.batches.pop(0) if self.batches else []
+        n = len(self.queries)
+        chunks = [
+            SimpleNamespace(source_id=f"kb-{n}-{i}", text=f"passage {n}.{i}", rerank_score=s)
+            for i, s in enumerate(scores)
+        ]
+        return SimpleNamespace(chunks=chunks)
+
+
+def make_settings(tmp_path: Path) -> Settings:
+    return replace(
+        Settings(),
+        api_key="",
+        audit_path=tmp_path / "audit.jsonl",
+        memory_db=tmp_path / "memory.sqlite",
+        state_db=tmp_path / "state.sqlite",
+    )
+
+
+@dataclass
+class AgentEnv:
+    settings: Settings
+    audit: AuditLog
+    memory: CustomerMemory
+    control: ControlFlags
+    retriever: StubRetriever
+    tools: list
+    checkpointer: InMemorySaver
+
+
+@asynccontextmanager
+async def agent_env(tmp_path: Path, batches: list[list[Any]] | None = None):
+    """Tmp Settings, a ToolBox on a stub retriever, in-process tools and an in-memory checkpointer."""
+    settings = make_settings(tmp_path)
+    audit = AuditLog(settings.audit_path)
+    retriever = StubRetriever(batches)
+    box = ToolBox(settings, retriever, audit)
+    memory = CustomerMemory(settings.memory_db, recall_limit=settings.memory_recall, ttl_days=settings.memory_ttl_days)
+    control = ControlFlags(settings.state_db)
+    async with open_tools(settings, in_process=True, toolbox=box) as tools:
+        yield AgentEnv(settings, audit, memory, control, retriever, list(tools), InMemorySaver())
