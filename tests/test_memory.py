@@ -141,3 +141,27 @@ def test_nul_in_id_is_accepted_and_isolated(mem):
 def test_bad_ids_give_false_and_empty(mem, cid):
     assert mem.save(cid, "preference", "hello") is False
     assert mem.recall(cid) == []
+
+
+def test_concurrent_first_use_of_a_fresh_store_does_not_fail(tmp_path):
+    """Two tickets' recall_memory nodes run in executor threads; the first setup() of a fresh db must not race."""
+    import threading
+
+    errors = []
+    for round_ in range(40):
+        memory = CustomerMemory(tmp_path / f"fresh-{round_}.sqlite")
+        gate = threading.Barrier(4, timeout=10)
+
+        def use():
+            gate.wait()
+            try:
+                memory.recall("CUST-1")
+            except Exception as exc:  # noqa: BLE001 - collected for the assertion
+                errors.append(type(exc).__name__)
+
+        threads = [threading.Thread(target=use) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+    assert errors == []

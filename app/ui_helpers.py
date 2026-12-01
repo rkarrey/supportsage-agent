@@ -6,15 +6,20 @@ or `ui_helpers.get_settings` reaches the page scripts.
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import json
 import math
+import re
 from typing import Any
 
 import streamlit as st
 from langchain_core.messages import AIMessage, ToolMessage
 
 from supportsage_agent import config
+from supportsage_agent.control import ControlFlags
 from supportsage_agent.guards import INJECTED
+from supportsage_agent.service_runtime import ServiceClosedError
 
 OUTCOME_LABELS = {
     "resolved_by_human": "Resolved by human",
@@ -89,11 +94,46 @@ def ticket_text(messages: list) -> str:
 
 
 def final_answer(messages: list) -> str | None:
-    """The agent's last plain text message, if it ended with one."""
-    for m in reversed(messages):
-        if isinstance(m, AIMessage) and not m.tool_calls and isinstance(m.content, str) and m.content.strip():
-            return m.content.strip()
+    """The agent's closing text: the last message, when it is a plain AI message (never an earlier one)."""
+    m = messages[-1] if messages else None
+    if isinstance(m, AIMessage) and not m.tool_calls and isinstance(m.content, str) and m.content.strip():
+        return m.content.strip()
     return None
+
+
+_MD_PUNCT = re.compile(r"([!-/:-@\[-`{-~])")
+
+
+def esc(value: Any) -> str:
+    """Escape every ASCII punctuation character for Streamlit markdown, so untrusted text (customer, model, tool
+    output) can never form a link, an image, a heading or other markup. Use it for any untrusted fragment placed in
+    st.markdown, st.caption, st.warning, st.error, button or expander labels; prefer st.text for longer text."""
+    return _MD_PUNCT.sub(r"\\\1", str(value))
+
+
+SERVICE_ERRORS = (ValueError, TimeoutError, concurrent.futures.CancelledError, asyncio.CancelledError,
+                  ServiceClosedError)
+
+
+def safe_call(fn, *args, **kwargs) -> tuple[Any, str | None]:
+    """Call a service method; return (value, None), or (None, a message for the page) on an expected failure."""
+    try:
+        return fn(*args, **kwargs), None
+    except (concurrent.futures.CancelledError, asyncio.CancelledError):
+        return None, "The request was cancelled (the agent service is restarting or closing). Reload the page."
+    except ServiceClosedError:
+        return None, "The agent service is closed. Reload the page to start it again."
+    except (ValueError, TimeoutError) as exc:
+        return None, str(exc)
+
+
+def read_pause(settings) -> tuple[bool, str | None]:
+    """The supervisor pause flag, read directly from SQLite (cheap, no service call). An unreadable flag counts as
+    paused, as it does for the agent (fail closed)."""
+    try:
+        return ControlFlags(settings.state_db).is_paused(), None
+    except Exception as exc:  # noqa: BLE001 - shown on the page, type only
+        return True, f"The pause flag cannot be read ({type(exc).__name__}); the agent treats this as paused."
 
 
 def seconds(value: Any) -> str:

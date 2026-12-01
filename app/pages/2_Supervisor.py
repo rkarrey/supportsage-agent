@@ -58,7 +58,7 @@ c2.caption("When on: new tickets are escalated, no writes are proposed, and appr
 try:
     events = AuditLog(settings.audit_path).read()
 except ValueError as exc:
-    st.error(str(exc))
+    st.error(ui.esc(exc))
     events = []
 signals = compute_signals(events, settings)
 st.subheader("Signals")
@@ -68,7 +68,7 @@ for col, (label, key, threshold) in zip(st.columns(4), SIGNALS):
     col.metric(label, f"{getattr(signals, key):.0%}")
     col.caption(f"threshold {getattr(settings, threshold):.0%}")
 for warning in signals.warnings:
-    st.warning(warning)
+    st.warning(warning)  # written by metrics.py from numbers only
 
 # ---- run metrics ----
 st.subheader("Runs")
@@ -100,10 +100,10 @@ else:
         ]),
         hide_index=True,
     )
-    for r in runs:
-        with st.expander(f"{r['ticket_id']} · {r['disposition']}" + (f" · {r['reason']}" if r["reason"] else "")):
-            if not r["tool_trace"]:
-                st.caption("No tool calls.")
-            for i, call in enumerate(r["tool_trace"], 1):
-                status = "ok" if call["ok"] else "failed"
-                st.markdown(f"{i}. `{call['name']}` · {status} · attempts {call['attempts']}")
+    for r in runs:  # audit text is untrusted: escaped in labels, plain text in the body
+        label = f"{r['ticket_id']} · {r['disposition']}" + (f" · {r['reason']}" if r["reason"] else "")
+        with st.expander(ui.esc(label)):
+            st.text("\n".join(
+                f"{i}. {call['name']} · {'ok' if call['ok'] else 'failed'} · attempts {call['attempts']}"
+                for i, call in enumerate(r["tool_trace"], 1)
+            ) or "No tool calls.")

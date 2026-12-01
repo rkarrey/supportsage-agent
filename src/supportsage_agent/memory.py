@@ -6,6 +6,7 @@ the TTL are ignored at recall. A connection is opened per call and closed before
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -16,6 +17,9 @@ from langgraph.store.sqlite import SqliteStore
 
 FACT_KINDS = ("refund_issued", "preference", "escalation_outcome")
 MAX_FACT_CHARS = 200
+# One store operation at a time in this process: the first setup() of a fresh db from two threads at once (two
+# tickets' recall_memory nodes run in executor threads) races on its migrations table (IntegrityError).
+_STORE_LOCK = threading.Lock()
 _ALL = 100_000  # a customer holds a handful of short facts; read them all, then order in Python
 
 
@@ -60,7 +64,7 @@ class CustomerMemory:
             return False
         if not text or not text.strip() or len(text) > MAX_FACT_CHARS:
             return False
-        with SqliteStore.from_conn_string(str(self.db_path)) as store:
+        with _STORE_LOCK, SqliteStore.from_conn_string(str(self.db_path)) as store:
             store.setup()
             seq = len(self._items(store, ns)) + 1
             store.put(
@@ -75,7 +79,7 @@ class CustomerMemory:
         if ns is None:
             return []
         cutoff = self._clock() - self._ttl
-        with SqliteStore.from_conn_string(str(self.db_path)) as store:
+        with _STORE_LOCK, SqliteStore.from_conn_string(str(self.db_path)) as store:
             store.setup()
             facts = [i.value for i in self._items(store, ns)]
         fresh = [f for f in facts if datetime.fromisoformat(f["created_at"]) >= cutoff]

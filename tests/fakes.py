@@ -136,3 +136,38 @@ async def agent_env(tmp_path: Path, batches: list[list[Any]] | None = None, tool
     control = ControlFlags(settings.state_db)
     async with open_tools(settings, in_process=True, toolbox=box) as tools:
         yield AgentEnv(settings, audit, memory, control, retriever, list(tools), InMemorySaver())
+
+
+class PolicyModel(BaseChatModel):
+    """Answers from the conversation, not from a script, so concurrent tickets cannot take each other's turns: the
+    first call of a ticket searches, later calls propose a reply. Optional hooks on the first call of a ticket:
+    `barrier.wait()` (both tickets in a model call at once), `entered.set()` then `gate.wait(20)` (hold the run)."""
+
+    barrier: Any = None
+    entered: Any = None
+    gate: Any = None
+
+    @property
+    def _llm_type(self) -> str:
+        return "policy"
+
+    def bind_tools(self, tools, **kwargs):  # type: ignore[override]
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        from langchain_core.messages import ToolMessage
+
+        if not any(isinstance(m, ToolMessage) for m in messages):
+            if self.barrier is not None:
+                self.barrier.wait()
+            if self.entered is not None:
+                self.entered.set()
+            if self.gate is not None:
+                self.gate.wait(20)
+            msg = AIMessage(content="", tool_calls=[tool_call("search_kb", "s1", query="duplicate charge")])
+        else:
+            msg = AIMessage(content="", tool_calls=[tool_call("send_reply", "w1", text="We will fix the charge.")])
+        return ChatResult(generations=[ChatGeneration(message=msg)])
+
+    def with_structured_output(self, schema, **kwargs):  # type: ignore[override]
+        return RunnableLambda(lambda _: {"facts": []})

@@ -33,8 +33,8 @@ from .handoff import HandoffPacket
 from .metering import FINAL_STATUSES, empty_metrics, metered, record_finish
 
 __all__ = [
-    "AgentResult", "AgentState", "Decision", "Ticket", "build_agent", "make_chat_model", "record_reviewer_outcome",
-    "resume_ticket", "run_ticket",
+    "AgentResult", "AgentState", "Decision", "Ticket", "build_agent", "escalate_stalled", "make_chat_model",
+    "record_reviewer_outcome", "resume_ticket", "run_ticket",
 ]
 
 _LOG = logging.getLogger(__name__)
@@ -249,6 +249,24 @@ async def _record_finish(graph, config: dict, nodes: AgentNodes) -> None:
             record_finish(nodes.audit, values, nodes.settings, nodes.clock())
     except Exception as exc:  # noqa: BLE001 - metering never fails a ticket
         _LOG.warning("ticket_finished not recorded: %s", type(exc).__name__)
+
+
+async def escalate_stalled(graph, thread_id: str, settings, reason: str) -> AgentResult | None:
+    """Finish a thread whose run stopped without reaching an approval card or a final status (its task was
+    cancelled or timed out): escalate it from its last checkpoint with `reason` through the same path as the step
+    limit (one `escalation` event, a packet, status escalated) and record its `ticket_finished` event. An escalation
+    already under way (next node error_fallback, escalate or save_memory) is kept and just completed. Returns None,
+    touching nothing, for an unknown thread, a thread paused at an approval card, or one with nothing left to run.
+    The caller must make sure no run of this thread is in flight."""
+    config = _config(thread_id, settings)
+    nodes = _nodes(graph)
+    async with _thread_lock(graph, thread_id):
+        snapshot = await graph.aget_state(config)
+        if not snapshot.values or snapshot.interrupts or not snapshot.next:
+            return None
+        result = await _finish_after_error(graph, config, reason)
+        await _record_finish(graph, config, nodes)
+        return result
 
 
 async def run_ticket(graph, ticket: Ticket, thread_id: str, settings) -> AgentResult:

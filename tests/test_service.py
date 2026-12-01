@@ -13,10 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
-from langchain_core.runnables import RunnableLambda
+from langchain_core.messages import ToolMessage
 
 from supportsage_agent.agent import Decision
 from supportsage_agent.audit import AuditLog
@@ -25,7 +22,7 @@ from supportsage_agent.memory import CustomerMemory
 from supportsage_agent import service as service_module
 from supportsage_agent.service import AgentService
 from tests.approval_harness import events_of, reply, search
-from tests.fakes import ScriptedChatModel, StubRetriever, ai, make_settings, tool_call
+from tests.fakes import PolicyModel, ScriptedChatModel, StubRetriever, ai, make_settings, tool_call
 
 NO_FACTS = {"facts": []}
 CUSTOMER = "CUST-1001"
@@ -267,32 +264,6 @@ def test_close_is_idempotent_and_later_calls_raise(tmp_path):
             call()
 
 
-class PolicyModel(BaseChatModel):
-    """Answers from the conversation, not from a script, so concurrent tickets cannot take each other's turns.
-    The first call of each ticket waits at the barrier: both tickets are in a model call at the same time."""
-
-    barrier: Any = None
-
-    @property
-    def _llm_type(self) -> str:
-        return "policy"
-
-    def bind_tools(self, tools, **kwargs):  # type: ignore[override]
-        return self
-
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
-        if not any(isinstance(m, ToolMessage) for m in messages):
-            if self.barrier is not None:
-                self.barrier.wait()
-            msg = AIMessage(content="", tool_calls=[tool_call("search_kb", "s1", query="duplicate charge")])
-        else:
-            msg = AIMessage(content="", tool_calls=[tool_call("send_reply", "w1", text="We will fix the charge.")])
-        return ChatResult(generations=[ChatGeneration(message=msg)])
-
-    def with_structured_output(self, schema, **kwargs):  # type: ignore[override]
-        return RunnableLambda(lambda _: NO_FACTS)
-
-
 def test_two_threads_start_tickets_concurrently(tmp_path):
     model = PolicyModel(barrier=threading.Barrier(2, timeout=20))
     svc = AgentService(make_settings(tmp_path), in_process=True, model=model, retriever=StubRetriever([GOOD, GOOD]))
@@ -311,7 +282,8 @@ def test_two_threads_start_tickets_concurrently(tmp_path):
         for t in threads:
             t.join(timeout=30)
         assert not any(t.is_alive() for t in threads)
-        assert all(r.status == "awaiting_approval" for r in results.values()), results
+        assert all(r.status == "awaiting_approval" for r in results.values()), {
+            i: (r.status, r.packet.reason if r.packet else None) if hasattr(r, "status") else r for i, r in results.items()}
         ids = {r.ticket_id for r in results.values()}
         assert len(ids) == 2
         assert {p["ticket_id"] for p in svc.list_pending()} == ids
