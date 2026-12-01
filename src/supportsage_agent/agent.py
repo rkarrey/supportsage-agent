@@ -61,6 +61,7 @@ class AgentResult(BaseModel):
     pending: dict | None = None  # the approval card: {tool, args, draft, sources, risk_reason, tier}
     packet: HandoffPacket | None = None
     messages: list = []
+    ticket_id: str | None = None  # set by AgentService (the UI needs it for a generated id); None from run_ticket
 
 
 def make_chat_model(settings) -> ChatOpenAI:
