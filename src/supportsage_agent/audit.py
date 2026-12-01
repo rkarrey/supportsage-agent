@@ -26,4 +26,13 @@ class AuditLog:
         if not self.path.exists():
             return []
         with self.path.open(encoding="utf-8") as f:
-            return [json.loads(line) for line in f if line.strip()]
+            lines = [(n, line) for n, line in enumerate(f, 1) if line.strip()]
+        events = []
+        for i, (n, line) in enumerate(lines):
+            try:
+                events.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                if i == len(lines) - 1:
+                    break  # truncated final line from an interrupted append
+                raise ValueError(f"corrupt audit log {self.path}: malformed JSON on line {n}") from exc
+        return events

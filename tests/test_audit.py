@@ -1,6 +1,8 @@
 import json
 from datetime import datetime
 
+import pytest
+
 from supportsage_agent.audit import AuditLog
 
 
@@ -43,3 +45,24 @@ def test_audit_read_missing_or_blank(tmp_path):
         f.write("\n")
     log.append("b", "T1")
     assert [e["type"] for e in log.read()] == ["a", "b"]
+
+
+def test_audit_read_skips_truncated_final_line(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path)
+    log.append("a", "T1")
+    log.append("b", "T1")
+    with path.open("a", encoding="utf-8") as f:
+        f.write('{"ts": "2026-11-30T00:00:00+00:00", "type": "c", "tick')
+    assert [e["type"] for e in log.read()] == ["a", "b"]
+
+
+def test_audit_read_raises_on_corrupt_middle_line(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path)
+    log.append("a", "T1")
+    with path.open("a", encoding="utf-8") as f:
+        f.write('{"broken\n')
+    log.append("c", "T1")
+    with pytest.raises(ValueError, match="line 2"):
+        log.read()
