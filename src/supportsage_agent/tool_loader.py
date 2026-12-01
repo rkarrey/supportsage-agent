@@ -90,7 +90,7 @@ async def open_tools(settings, in_process: bool = False, toolbox: ToolBox | None
         if toolbox is None:
             from mcp_server.server import build_toolbox
 
-            toolbox = build_toolbox()
+            toolbox = build_toolbox(settings)
         yield _local_tools(toolbox)
         return
 

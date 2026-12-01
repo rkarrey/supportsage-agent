@@ -39,5 +39,6 @@ packages = ["src/supportsage_agent"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+addopts = "-m 'not live'"
 markers = ["live: tests that call the live Nebius API"]
 filterwarnings = ["ignore:`langchain.mcp` is in beta:langchain_core._api.beta_decorator.LangChainBetaWarning"]

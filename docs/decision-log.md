@@ -14,3 +14,5 @@
 - `amount` on `issue_refund` is typed `Any` so a bad amount reaches `ToolBox` and comes back as a structured `invalid_amount` instead of a protocol validation error.
 - `LangChainBetaWarning` for `langchain.mcp` is filtered narrowly in `pyproject.toml`.
 - **MCP Inspector: not run.** Node.js/npx is not installed on this machine (`uv run mcp dev` fails with "npx not found"), so neither the Inspector UI nor its CLI mode was used. Manual check for the user once Node is installed: `uv run mcp dev mcp_server/server.py`, then confirm six tools list and `get_account` with `{"customer_id": "CUST-1001"}` returns `ok: true`. Covered meanwhile by the offline MCP tests, which list the tools and call them through a real stdio child process.
+- Live tests (Nebius API, real index) are deselected by default via `addopts = "-m 'not live'"` in `pyproject.toml`. Run them with `uv run pytest -m live`.
+- `open_tools(settings, in_process=True)` without a toolbox now builds it from the given `settings` (the environment overrides apply only to the server process).

@@ -44,14 +44,16 @@ class LazyRetriever:
         return self._retriever.retrieve(query, mode=mode)
 
 
-def build_toolbox() -> ToolBox:
-    settings = get_settings()
-    overrides: dict[str, Any] = {}
-    if os.environ.get("SUPPORTSAGE_AUDIT_PATH"):
-        overrides["audit_path"] = Path(os.environ["SUPPORTSAGE_AUDIT_PATH"])
-    if os.environ.get("SUPPORTSAGE_MOCK_DIR"):
-        overrides["mock_dir"] = Path(os.environ["SUPPORTSAGE_MOCK_DIR"])
-    settings = replace(settings, **overrides)
+def build_toolbox(settings: Settings | None = None) -> ToolBox:
+    """Build a ToolBox. Without `settings`, use the environment (and the optional path overrides)."""
+    if settings is None:
+        settings = get_settings()
+        overrides: dict[str, Any] = {}
+        if os.environ.get("SUPPORTSAGE_AUDIT_PATH"):
+            overrides["audit_path"] = Path(os.environ["SUPPORTSAGE_AUDIT_PATH"])
+        if os.environ.get("SUPPORTSAGE_MOCK_DIR"):
+            overrides["mock_dir"] = Path(os.environ["SUPPORTSAGE_MOCK_DIR"])
+        settings = replace(settings, **overrides)
     return ToolBox(settings, LazyRetriever(settings), AuditLog(settings.audit_path))
 
 

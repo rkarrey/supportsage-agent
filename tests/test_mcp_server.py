@@ -133,3 +133,34 @@ def test_as_tool_result_accepts_each_shape():
 def test_as_tool_result_malformed_never_raises(raw):
     r = as_tool_result(raw)
     assert r.ok is False and r.error == "malformed_tool_output" and r.retryable is True
+
+
+def test_mock_dir_override_reaches_server_process(settings, tmp_path):
+    from dataclasses import replace
+
+    mock = tmp_path / "mock"
+    mock.mkdir()
+    (mock / "accounts.json").write_text(
+        json.dumps({"CUST-TMP-1": {"customer_id": "CUST-TMP-1", "name": "Temp Person", "plan": "Test"}}), encoding="utf-8"
+    )
+    (mock / "tickets.json").write_text("{}", encoding="utf-8")
+    custom = replace(settings, mock_dir=mock)
+    found = as_tool_result(asyncio.run(_call(custom, "get_account", {"customer_id": "CUST-TMP-1"})))
+    assert found.ok is True and found.data["name"] == "Temp Person"
+    # a customer from the repo data is unknown in the temporary directory
+    other = as_tool_result(asyncio.run(_call(custom, "get_account", {"customer_id": "CUST-1001"})))
+    assert other.ok is False and other.error == "not_found"
+
+
+def test_in_process_without_toolbox_uses_given_settings(settings):
+    AuditLog(settings.audit_path).append("ticket_started", "TCK-9001", customer_id="CUST-1001")
+
+    async def go():
+        async with open_tools(settings, in_process=True) as tools:
+            t = {x.name: x for x in tools}["send_reply"]
+            return await t.ainvoke({"ticket_id": "TCK-9001", "text": "hi", "idempotency_key": "k-inproc"})
+
+    raw = asyncio.run(go())
+    assert raw["ok"] is True
+    events = AuditLog(settings.audit_path).read()
+    assert [e["type"] for e in events] == ["ticket_started", "write_executed"]
