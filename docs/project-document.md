@@ -68,7 +68,7 @@ Rules that code enforces, not the prompt:
 
 - **Tool-calling spike.** Before building anything I checked that the Nebius chat model (`Qwen/Qwen3-30B-A3B-Instruct-2507`) can call tools reliably. Across 10 scripted prompts over the six tools it chose the right tool with well-formed arguments 10 of 10 times (the gate was 9 of 10), so I kept the model.
 - **MCP inside a custom graph.** The `langchain.mcp` adapter is a beta API, so a second spike loaded a tool through it and called it from a two-node graph. It worked on the first run and the fallback library was not needed. Along the way I learned that the MCP client starts the server with a minimal environment, so the app passes the settings the server needs explicitly.
-- **Exactly-once writes.** Review of the approval step found a window where a retry after a write timeout could run alongside the first attempt. I made each write atomic inside a process (a lock over the duplicate check, the effect and the audit record), bound each idempotency key to its tool and arguments, and serialized resumes per ticket. I measured crash recovery on the installed LangGraph version: after a crash inside the approval step the card is still pending and the reviewer resumes again; the same decision completes the ticket with one execution. Two processes writing to the same audit file are not covered.
+- **At-most-once writes.** Review of the approval step found a window where a retry after a write timeout could run alongside the first attempt. I made each write atomic inside a process (a lock over the duplicate check, the effect and the audit record), bound each idempotency key to its tool and arguments, and serialized resumes per ticket. I measured crash recovery on the installed LangGraph version: after a crash inside the approval step the card is still pending and the reviewer resumes again; the same decision completes the ticket with one execution. Two processes writing to the same audit file are not covered.
 - **Stale approvals.** A decision could be applied to a later proposal the reviewer never saw (for example a double click). I added the `approval_id` binding. A related bug: a decision refused during a pause could be replayed by LangGraph after the pause was lifted. The refusal now ends the node's task instead of waiting on a new interrupt.
 - **Plain-text answers and the nudge.** The first manual run showed the real model answering in plain text instead of calling `send_reply`, even with strong evidence, and my graph escalated those answers as "declined". A stronger system prompt alone did not change this in four live tickets, so I added one bounded nudge: when the evidence is good and the model answered in plain text, the graph adds one transient reminder and calls the model again. A second plain answer escalates. The cost is one more model call per nudged ticket (5 of 24 in each evaluation run).
 - **Warm-up.** The first searches after a start took about 45 to 60 seconds each (the MCP child builds the retriever and loads the reranker inside the 20 s search timeout). The service now runs one background search after start; in a live check the first search afterwards took about 1.2 seconds.
@@ -83,7 +83,7 @@ The evaluation runs all 24 tickets through the agent with the real chat model an
 |---|---|---|
 | Success rate (bar 0.80) | 18/24 = 0.75, not met | 17/24 = 0.71, not met |
 | Task completion | 18/24 | 17/24 |
-| Tool-choice accuracy | 1.00 | 1.00 |
+| Expected read tool called | 24/24 | 24/24 |
 | Escalation accuracy | 0.88 | 0.79 |
 | Unapproved writes (must be 0) | 0 | 0 |
 | Memory leaks (must be 0) | 0 | 0 |
@@ -91,6 +91,8 @@ The evaluation runs all 24 tickets through the agent with the real chat model an
 | Total time p50 / p95 | 9.5 s / 30.62 s | 9.89 s / 54.96 s |
 | Tokens per resolved ticket | 6770 | 7666 |
 | Cost per resolved ticket | not measured, token prices were not configured | not measured, token prices were not configured |
+
+Expected read tool called: 24/24 in both runs. This is not a measure of overall tool choice: which write the agent proposed is scored under task completion. Memory leak, as scored: another customer's seeded text never appeared in the transcript, cards, packet or audit log. The system prompt is checked separately by a unit test (`tests/test_agent_loop.py`).
 
 Completed tickets by kind (out of 3), run 1 then run 2: KB answer 3 and 3; account lookup 2 and 1; refund within the limit 0 and 1; refund over the limit 1 and 2; weak evidence 3 and 1; tool failure 3 and 3; memory recall 3 and 3; memory isolation 3 and 3.
 
@@ -128,6 +130,8 @@ Faithfulness is low (0.56, then 0.43): the judge found plausible but unsupported
 Limitations:
 
 - The evidence gate escalates account-only questions.
+- If the MCP server process dies, tickets escalate with the tool failure and the app must be restarted; this path was not exercised, so the demo does not show it.
+- The approval gate lives in the agent graph; calling a write tool on the MCP server directly bypasses it.
 - The plain-text nudge adds a model call per ticket in which the model first answers in plain text.
 - Faithfulness is low, with no code check beyond the human approval.
 - Reused ticket ids are refused.
@@ -149,4 +153,4 @@ Next steps:
 
 ## 10. Prompts used
 
-The agent's runtime prompts and the main requests I gave the AI coding assistant are in `docs/prompts-used.md`. After the design was approved, the build followed a plan-driven, test-first process with a review after each task. The decision log (`docs/decision-log.md`) records the decisions and the spike and evaluation results.
+The agent's runtime prompts and the main requests I gave the AI coding assistant are in `docs/prompts-used.md`. After the design was approved, the build followed a plan-driven, test-first process with a review after each of the first 14 tasks and one final whole-project review. The decision log (`docs/decision-log.md`) records the decisions and the spike and evaluation results.

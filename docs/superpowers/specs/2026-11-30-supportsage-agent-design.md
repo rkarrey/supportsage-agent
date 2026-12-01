@@ -1,5 +1,7 @@
 # SupportSage Agent: Week 3 design
 
+> Historical design/plan document: deviations made during the build (tracing skipped, additions such as approval_id, the plain-text nudge, the control database) are recorded in docs/decision-log.md.
+
 Status: approved. Date: 2026-11-30. Location: `C:\Gen_Academy\Week_3\supportsage-agent` (its own Git repo, `main` branch). The Week 2 project stays untouched in `C:\Gen_Academy\Week_2\supportsage-rag` (`main`).
 
 ## 1. Intent and why
@@ -26,7 +28,7 @@ Decided: the success bar is a usable resolution in under 2 minutes per ticket (t
 - An MCP server that exposes the agent's tools, and an agent that consumes them from there.
 - A human-on-the-loop (HOTL) supervisor panel with live signals and a pause switch.
 - Light caching, plus cost-per-resolved-ticket and latency measurement.
-- A task-completion evaluation and tracing, so claims about quality are measured.
+- A task-completion evaluation, so claims about quality are measured (LangSmith tracing is skipped; see section 5.9).
 - Nebius Token Factory for the chat model (required by the handout; already used in Week 2).
 - The three submission deliverables: Google Doc, demo video (5 min or less), GitHub repo.
 
@@ -51,7 +53,7 @@ Decided: the success bar is a usable resolution in under 2 minutes per ticket (t
 - The Week 2 held-out evaluation split is already used and must not be reused for tuning; Week 3 needs a new test set.
 - Calls go to Nebius through its OpenAI-compatible API; the key stays in `.env`, never committed, never printed.
 - **Risk to verify first:** the chat model (`CHAT_MODEL`, Qwen3-30B-A3B-Instruct) must support reliable tool calling on Nebius. This is checked in the first spike, before anything else is built. The spike passes if the model picks the right tool with well-formed arguments in at least 9 of 10 scripted prompts across the six tools; this is a gate for continuing, not a quality claim. The models stay as in Week 2 (chat Qwen3-30B-A3B-Instruct, embeddings Qwen3-Embedding-8B, judge DeepSeek-V4.1-Flash). If the spike fails, another Nebius-hosted chat model is tried, chosen then from what Nebius lists, and set through `.env` only.
-- Deadline: the handout lists Oct 25, 2026 (Builder of the Week) and Nov 11, 2026 (final certification deadline), both already past. To confirm with the course contact, before the build starts: whether an extension applies. This stays marked as unconfirmed until there is an answer.
+- Deadline: the handout lists Oct 25, 2026 (Builder of the Week) and Nov 11, 2026 (final certification deadline), both already past. Whether an extension applies is still to be confirmed with the course contact (the build went ahead without an answer; it is the author's open to-do). This stays marked as unconfirmed until there is an answer.
 - Packages to add are limited to: a LangGraph SQLite checkpointer, `mcp[cli]` 2.3.0 (server and MCP Inspector), `langchain[mcp]` (client adapter, a beta API), and `langsmith` (already an optional extra). No other new frameworks.
 
 ## 4. Approaches considered
@@ -250,7 +252,7 @@ Prompt wording for the agent; the exact store class; the exact mock data; the re
 - MCP follows the Session 2 MCP Basics demo: `MCPServer` from `mcp` 2.3.0 on the server and `langchain[mcp]` `MCPAdapter` on the client. `langchain-mcp-adapters` is the fallback if the first spike shows the adapter does not work inside the `StateGraph`.
 - Non-goals stay as written (no multiple agents, no real side effects, no voice, no real CRM or billing, no production auth or hosting), and so do the five anti-goals, each tied to a check in the evaluation.
 - The needed Week 2 modules and the 40 KB documents are copied into the Week 3 repo at `C:\Gen_Academy\Week_3\supportsage-agent` and credited to Week 2 in the README; Week 2 is not modified.
-- The deadline extension is confirmed with the course contact before the build starts.
+- The deadline extension is still to be confirmed with the course contact; this stays an open to-do for the author (see section 3) and is unconfirmed.
 - The evaluation uses a new set of 24 tickets (three for each of eight kinds), scored by code, with the judge model only for faithfulness of drafts.
 - The evaluation runs with a scripted approver. LangSmith tracing is skipped for now; the audit log and the supervisor page's recent runs stand in for it in the demo.
 - The models stay as in Week 2. The first spike passes at 9 of 10 correct tool calls with well-formed arguments; if it fails, another Nebius model is tried through `.env`.
@@ -263,4 +265,4 @@ Prompt wording for the agent; the exact store class; the exact mock data; the re
 - Every tool returns a structured result with `ok` and `error` fields, and `ok: false` counts as a failure for the retry rules.
 
 **Still open**
-None. Details left for the build are in section 9.
+The deadline extension (section 3), which is the author's own to-do and unconfirmed. Details left for the build are in section 9.

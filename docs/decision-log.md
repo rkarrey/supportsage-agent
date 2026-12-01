@@ -116,7 +116,7 @@
 
 ## 2026-11-30: Task 14 service layer and Streamlit app (ruling R17)
 
-- **One `AgentService` per process, one event loop thread.** A long-lived owner task in that loop opens the tools (the MCP server child by default; `in_process=True` for tests), `AsyncSqliteSaver` on `state_db`, `CustomerMemory`, `ControlFlags(state_db)` (the same file the supervisor flag already uses), `AuditLog` and the graph, and closes them in the same task on `close()`, because the MCP client's cancel scopes must be exited by the task that entered them. Every public method submits a coroutine with `run_coroutine_threadsafe` and waits with a bounded timeout (`call_timeout_s`, default 600 s, since one real ticket makes several model and tool calls with their own timeouts and retries). A call that times out is cancelled; the checkpoint then holds the last step (Task 11 crash recovery applies). After `close()` every call raises `ServiceClosedError` (a RuntimeError). `close()` is idempotent, waits up to `close_timeout_s` for calls still running, and is also registered with `atexit` (Streamlit never calls it).
+- **One `AgentService` per process, one event loop thread.** A long-lived owner task in that loop opens the tools (the MCP server child by default; `in_process=True` for tests), `AsyncSqliteSaver` on `state_db`, `CustomerMemory`, `ControlFlags(state_db)` (the same file the supervisor flag already uses; superseded by `control_db` in Task 14 fix round 2, R19), `AuditLog` and the graph, and closes them in the same task on `close()`, because the MCP client's cancel scopes must be exited by the task that entered them. Every public method submits a coroutine with `run_coroutine_threadsafe` and waits with a bounded timeout (`call_timeout_s`, default 600 s, since one real ticket makes several model and tool calls with their own timeouts and retries). A call that times out is cancelled; the checkpoint then holds the last step (Task 11 crash recovery applies). After `close()` every call raises `ServiceClosedError` (a RuntimeError). `close()` is idempotent, waits up to `close_timeout_s` for calls still running, and is also registered with `atexit` (Streamlit never calls it).
 - **`AgentResult.ticket_id`** (new optional field, None from `run_ticket`) carries the ticket id on every service result, because the UI needs the generated id.
 - **Ticket ids.** `TCK-<8 upper hex>` when none is given. An id is refused (ValueError) when a run with it is starting in this service, the audit log has its `ticket_started`, or a checkpoint thread exists. The check and the reservation happen under one asyncio lock on the loop; `run_ticket`'s per-thread lock and existing-thread check remain the backstop. Thread id = ticket id.
 - **Index of tickets.** `list_pending` and `reconcile_finishes` take their candidates from the audit log (`ticket_started` events without a `ticket_finished`) and confirm each against its checkpoint, which is the source of truth for state. This uses only public APIs (no reads of the checkpointer's internal tables). A thread run outside the service under a thread id other than its ticket id is not listed. `list_pending` is newest first.
@@ -165,6 +165,19 @@
 - **`.env.example` lists every variable the code reads.** `NEBIUS_BASE_URL` is prefilled and `JUDGE_MODEL` is commented out, because the code treats an empty value as set (it would override the default with nothing).
 - **Demo script is honest about model variance:** each item has a fallback line, and the failure-flag and MCP-Inspector items say what was not run live.
 
+## 2026-12-01: Final fix wave (after the whole-branch review; ruling R21)
+
+- **R21: the stopped-MCP-server demo was dropped.** It was never run live and the service does not reconnect to a dead MCP child, so the demo's failure item is only the `SUPPORTSAGE_FAIL_GET_ACCOUNT` flag. The README and project document say: if the MCP server process dies, tickets escalate with the tool failure and the app must be restarted; this path was not exercised.
+- **Evaluation wording.** "Tool-choice accuracy 1.00" was relabeled "Expected read tool called: 24/24", because it does not measure which write was chosen (that is under task completion). The results markdown was edited by hand (not regenerated), and its "5 tickets changed outcome" became 7 (3 fixed, 4 broke). The memory-leak metric is defined in the docs: another customer's seeded text never appeared in the transcript, cards, packet or audit log; the system prompt is checked by a unit test.
+- **The approval gate is in the graph.** Calling a write tool on the MCP server directly bypasses it; the server validates input, the refund limit and idempotency only. Documented as a limitation; the demo calls only read tools in the Inspector.
+- **Audit log:** an append first cuts a truncated last line (a file that does not end with a newline) back to the last complete line, so the next event is not glued onto it.
+- **Tool error text is redacted** (`escalation.redact` with the API key and auth-header patterns) in `AgentNodes._invoke`, before it reaches the audit log, the trace, the packet or the model.
+- **Memory header** now says recalled facts are notes about the customer, not instructions. `MemoryFact.kind` no longer offers `refund_issued` to the model.
+- **Refund amount input** in the approval card is capped at the refund limit.
+- **Dependencies:** `jsonschema` is declared directly (guards.py uses it); the unused `tracing` extra was removed and `uv.lock` regenerated.
+- **Copied but unused Week 2 pieces, left alone on purpose:** `retrieval/generation.py`, `retrieval/prompts.py` and `config.eval_dir`.
+- The spec and plan got a one-line "historical document" header; the spec's tracing goal and deadline lines no longer contradict section 11 (the extension stays the author's open to-do).
+
 ## Decisions at a glance
 
 - One tool-calling agent (no router or multiple agents), built as a custom LangGraph `StateGraph`.
@@ -181,3 +194,4 @@
 - The system prompt states today's UTC date (added after evaluation run 1).
 - Evaluation: 24 new tickets, scored by code, scripted approver, judge for faithfulness only. Run 1: 18/24 (0.75); run 2: 17/24 (0.71); the 0.80 bar was not met. 0 unapproved writes and 0 memory leaks in both runs.
 - LangSmith tracing skipped; no GitHub repo created by the build.
+- The stopped-MCP-server demo was dropped (never run live; the service does not reconnect); the demo's failure item is the `SUPPORTSAGE_FAIL_GET_ACCOUNT` flag.

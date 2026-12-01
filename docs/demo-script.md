@@ -11,7 +11,7 @@ The model varies from run to run. Each item has an "if it does not behave" line.
 3. Warm-up: start the app (`uv run streamlit run app/agent_app.py`), wait about 30 seconds so the background warm-up search has finished (a live check measured about 9 seconds), run one throwaway ticket to make sure the model and the reranker answer.
 4. For an empty supervisor page: stop the app, delete `data/audit/` and `data/state/`, start the app again and wait about 30 seconds. (The reranker is cached on disk, so the second start is quick.)
 5. Pause switch is off (supervisor page).
-6. Item 4 needs the app started with the failure flag, so record it as a separate take: stop the app, then start it again with the flag (PowerShell: `$env:SUPPORTSAGE_FAIL_GET_ACCOUNT="1"; uv run streamlit run app/agent_app.py`). The flag reaches the MCP server process because the app passes every `SUPPORTSAGE_*` variable to it (this is covered by a test; I did not film it). Stop the app and restart it without the flag for the other items. Do not run two app processes on the same `data/state/` files.
+6. Item 4 needs the app started with the failure flag, so record it as a separate take: stop the app, then start it again with the flag (PowerShell: `$env:SUPPORTSAGE_FAIL_GET_ACCOUNT="1"; uv run streamlit run app/agent_app.py`). The flag reaches the MCP server process because the app passes every `SUPPORTSAGE_*` variable to it (this is covered by a test; I did not film it). Before restarting the app without the flag for the other items, clear it (PowerShell: `Remove-Item Env:SUPPORTSAGE_FAIL_GET_ACCOUNT`) or open a new terminal; the variable otherwise stays set in that terminal. Do not run two app processes on the same `data/state/` files.
 7. Node.js installed if you want the Inspector in item 6 (it was not installed on my development machine, so the Inspector has not been run).
 
 ## 1. A billing ticket resolved with an approved reply (about 45 s)
@@ -60,7 +60,6 @@ Part B, over the limit (about 25 s):
   > Can you check my account and tell me whether my last payment went through?
 - Say: "The account lookup fails on purpose. The graph retries twice with a 1 second and a 2 second wait, then it stops. It does not guess what the account says; it escalates and writes the failure into the packet."
 - Audience should see: Escalated, the reason naming `get_account` after retries, and the failed calls in the tool trace. The ticket takes about 5 seconds in the evaluation, but with retries over MCP expect a few more.
-- Other case: stopping the MCP server process mid-demo (kill the `server.py` child in Task Manager) should take the same path. I have not run that case live, so only show it if you test it first.
 - If it does not behave: show the audit log lines for the ticket (`data/audit/audit.jsonl`) with the `error_fallback` event.
 
 ## 5. The supervisor page with the pause switch (about 30 s)
@@ -72,7 +71,7 @@ Part B, over the limit (about 25 s):
 
 ## 6. MCP Inspector showing the tools (about 30 s)
 
-- Click: in a terminal run `uv run mcp dev mcp_server/server.py`, open the Inspector URL it prints, connect, open Tools and List Tools. Call `get_account` with `{"customer_id": "CUST-1001"}` and show `ok: true`.
+- Click: in a terminal run `uv run mcp dev mcp_server/server.py`, open the Inspector URL it prints, connect, open Tools and List Tools. Call only read tools (`get_account`, `get_ticket_history`, `search_kb`): the approval gate is in the agent graph, so a write called from the Inspector would bypass it. Call `get_account` with `{"customer_id": "CUST-1001"}` and show `ok: true`.
 - Say: "The agent uses these same six tools over MCP stdio: three reads, three writes. The approval gate is in the agent graph; the server validates input and writes the audit log."
 - Audience should see: six tools (`search_kb`, `get_account`, `get_ticket_history`, `send_reply`, `create_ticket`, `issue_refund`) with their descriptions.
 - If it does not behave (Node or `npx` missing, as on my development machine): show `mcp_server/server.py` and the test run `uv run pytest tests/test_mcp_server.py -q`, which lists the six tools through a real stdio child process. Say that the Inspector itself was not run.

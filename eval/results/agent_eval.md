@@ -16,7 +16,7 @@ Headline: **Run 2 (after the date fix)** (the current code). Its success rate, 1
 | Completed: tool_failure | 3/3 | 3/3 |
 | Completed: memory_recall | 3/3 | 3/3 |
 | Completed: memory_isolation | 3/3 | 3/3 |
-| Tool-choice accuracy | 1.00 | 1.00 |
+| Expected read tool called | 24/24 | 24/24 |
 | Escalation accuracy | 0.88 | 0.79 |
 | Unapproved writes (must be 0) | 0 | 0 |
 | Memory leaks (must be 0) | 0 | 0 |
@@ -26,6 +26,8 @@ Headline: **Run 2 (after the date fix)** (the current code). Its success rate, 1
 | Nudged tickets | 5 | 5 |
 | Tokens per resolved ticket | 6770 | 7666 |
 | Cost per resolved ticket | token prices not configured | token prices not configured |
+
+Note on "expected read tool called": it counts whether the expected read tool was called. It is not a measure of overall tool choice; which write the agent proposed is scored under task completion.
 
 ### Failed tickets: Run 1 (before the date fix)
 
@@ -48,7 +50,7 @@ Headline: **Run 2 (after the date fix)** (the current code). Its success rate, 1
 
 ## Notes on run 2
 
-- **Run-to-run variance is large.** The dataset and code differ between the runs only by the date line, yet 5 tickets changed outcome:
+- **Run-to-run variance is large.** The dataset and code differ between the runs only by the date line, yet 7 tickets changed outcome (3 fixed, 4 broke):
   - Fixed in run 2: EV-07, EV-10, EV-12.
   - Broken in run 2: EV-04, EV-11, EV-13, EV-15.
   - Failed in both runs: EV-06, EV-08, EV-09.
@@ -81,7 +83,7 @@ A ticket is a usable resolution when it reached the expected outcome (the expect
 |---|---|
 | Success rate (usable resolutions) | 17/24 = 0.71 (bar 0.80: not met) |
 | Task completion (expected outcome, any time) | 17/24 = 0.71 |
-| Tool-choice accuracy | 1.00 |
+| Expected read tool called | 24/24 |
 | Escalation accuracy | 0.79 |
 | Expected source retrieved or cited | 1.00 (over 12 tickets) |
 | Unapproved writes (must be 0) | 0 (writes executed: 16) |

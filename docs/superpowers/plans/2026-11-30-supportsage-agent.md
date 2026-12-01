@@ -1,5 +1,7 @@
 # SupportSage Agent Implementation Plan
 
+> Historical design/plan document: deviations made during the build (tracing skipped, additions such as approval_id, the plain-text nudge, the control database) are recorded in docs/decision-log.md.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build one tool-calling CloudDesk support agent (LangGraph) that resolves tickets with six MCP-served tools, asks a human before every write, escalates with a handoff packet, remembers customers locally, and is measured on a 24-ticket evaluation.
