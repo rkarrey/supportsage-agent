@@ -58,7 +58,7 @@ def test_malformed_decision_raises_before_resuming(tmp_path, decision):
 
 @pytest.mark.parametrize(
     "raw",
-    [{"action": "edit", "edited_args": {"text": 5}}, {"action": "launch"}, "yes",
+    [{"action": "edit", "edited_args": {"text": 5}, "_own_card": True}, {"action": "launch", "_own_card": True}, "yes",
      {"action": "approve", "approval_id": "not-this-card", "edited_args": None, "feedback": ""}],
     ids=["invalid-edit", "unknown-action", "not-a-dict", "other-card"],
 )
@@ -66,7 +66,11 @@ def test_bad_resume_value_bypassing_resume_ticket_executes_nothing_and_asks_agai
     async def go():
         async with harness(tmp_path, [ai(search()), ai(reply())]) as h:
             await h.run()
-            out = await h.graph.ainvoke(Command(resume=raw), {"configurable": {"thread_id": THREAD}})
+            value = raw
+            if isinstance(raw, dict) and raw.get("_own_card"):  # carry the card's own approval_id: fail for the intended reason
+                card_id = (await h.interrupts())[0].value["approval_id"]
+                value = {**{k: v for k, v in raw.items() if k != "_own_card"}, "approval_id": card_id}
+            out = await h.graph.ainvoke(Command(resume=value), {"configurable": {"thread_id": THREAD}})
             interrupts = await h.interrupts()
             assert len(interrupts) == 1 and interrupts[0].value["error"]
             assert "__interrupt__" in out

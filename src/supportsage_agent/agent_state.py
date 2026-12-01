@@ -25,7 +25,7 @@ PACKET_KEYS = ("ticket", "account", "best_guess", "evidence", "tool_trace", "fai
 
 
 class MemoryFact(BaseModel):
-    kind: str = Field(description="preference or refund_issued")
+    kind: str = Field(description="always preference")
     text: str = Field(description="one short line, under 200 characters")
 
 

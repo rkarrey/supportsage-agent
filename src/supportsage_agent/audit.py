@@ -7,6 +7,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+NL = b"\n"
+
+
 class AuditLog:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -19,8 +22,20 @@ class AuditLog:
             **data,
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._drop_truncated_tail()
         with self.path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+    def _drop_truncated_tail(self) -> None:
+        """If a previous append was cut off (the file does not end with a newline), cut the file back to its last
+        complete line, so the next event is not glued onto the broken one."""
+        if not self.path.exists() or self.path.stat().st_size == 0:
+            return
+        with self.path.open("rb+") as f:
+            data = f.read()
+            if data.endswith(NL):
+                return
+            f.truncate(data.rfind(NL) + 1)
 
     def read(self) -> list[dict]:
         if not self.path.exists():

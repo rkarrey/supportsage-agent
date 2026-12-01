@@ -59,7 +59,7 @@ class AgentResult(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     status: Literal["awaiting_approval", "resolved", "escalated"]
-    pending: dict | None = None  # the approval card: {tool, args, draft, sources, risk_reason, tier}
+    pending: dict | None = None  # the approval card: {tool, args, draft, sources, risk_reason, tier, approval_id, error?}
     packet: HandoffPacket | None = None
     messages: list = []
     ticket_id: str | None = None  # set by AgentService (the UI needs it for a generated id); None from run_ticket

@@ -66,3 +66,22 @@ def test_audit_read_raises_on_corrupt_middle_line(tmp_path):
     log.append("c", "T1")
     with pytest.raises(ValueError, match="line 2"):
         log.read()
+
+
+def test_audit_append_after_truncated_line_does_not_glue_events(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    log = AuditLog(path)
+    log.append("first", "T1")
+    with path.open("a", encoding="utf-8") as f:
+        f.write('{"type": "half", "ticket_i')  # an interrupted append: no closing, no newline
+    log.append("second", "T1")
+    events = log.read()
+    assert [e["type"] for e in events] == ["first", "second"]
+
+
+def test_audit_append_after_only_a_truncated_line_starts_clean(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    path.write_text('{"type": "half"', encoding="utf-8")
+    log = AuditLog(path)
+    log.append("only", "T1")
+    assert [e["type"] for e in log.read()] == ["only"]

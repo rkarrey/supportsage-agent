@@ -418,3 +418,24 @@ def test_chat_model_recovers_within_retries(tmp_path):
             assert result.packet.reason == "agent could not answer from the retrieved passages"
 
     asyncio.run(go())
+
+
+class LeakyAccountToolBox(ToolBox):
+    def get_account(self, customer_id):
+        raise RuntimeError(f"401 bad key {FAKE_KEY}; headers: Authorization: Bearer {FAKE_KEY}")
+
+
+def test_tool_error_text_is_redacted_before_audit_state_and_packet(tmp_path):
+    async def go():
+        script = [ai(tool_call("get_account", "r1")), ai(text="unused")]
+        async with harness(tmp_path, script, toolbox_cls=LeakyAccountToolBox, sleep=SleepRecorder(),
+                           settings_overrides={"api_key": FAKE_KEY}) as h:
+            result = await h.run()
+            st = await h.state()
+            assert result.status == "escalated"
+            assert FAKE_KEY not in h.env.settings.audit_path.read_text(encoding="utf-8")
+            assert FAKE_KEY not in json.dumps(st["failure"]) and FAKE_KEY not in json.dumps(st["tool_trace"])
+            assert FAKE_KEY not in result.packet.model_dump_json()
+            assert FAKE_KEY not in json.dumps([m.content for m in st["messages"]])
+
+    asyncio.run(go())

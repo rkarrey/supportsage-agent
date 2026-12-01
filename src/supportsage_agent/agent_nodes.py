@@ -54,6 +54,7 @@ from .escalation import (
     packet_blocked_writes,
     pause_refusal,
     read_fallback,
+    redact,
     short_repr,
     write_fallback,
 )
@@ -260,6 +261,8 @@ class AgentNodes:
         result, attempts = await call_with_retry(
             _call, timeout_s=timeout_s, retries=self.settings.retries, backoff_s=self.settings.backoff_s, sleep=self.sleep
         )
+        if result.error:  # an exception message can carry a key or auth header: redact before it is stored or shown
+            result = result.model_copy(update={"error": redact(result.error, self.settings.api_key)})
         self.audit.append("tool_call", ticket["ticket_id"], name=name, ok=result.ok, attempts=attempts, error=result.error)
         upd["tool_trace"].append({"name": name, "args": dict(args), "ok": result.ok, "error": result.error, "attempts": attempts})
         return result, attempts, counts["started"] > counts["ended"]
@@ -282,7 +285,7 @@ class AgentNodes:
         the refund limit and the rerank gate for send_reply are all checked here, before any approval card exists.
 
         Returns a ToolMessage only when the write is not proposed; a proposed write gets its ToolMessage
-        when the human decides (Task 11).
+        when the human decides.
         """
         name = call["name"]
         args = model_visible(call["args"])

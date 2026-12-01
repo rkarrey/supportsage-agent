@@ -59,7 +59,10 @@ def edit_fields(card: dict) -> tuple[dict, str | None]:
     elif card["tool"] == "issue_refund":
         amount = args.get("amount")
         start = float(amount) if isinstance(amount, (int, float)) and not isinstance(amount, bool) else 0.0
-        args["amount"] = st.number_input("Amount (USD)", value=start, min_value=0.0, step=1.0, format="%.2f",
+        limit = float(ui.get_settings().refund_limit)  # the reviewer cannot edit a refund above the limit
+        start = min(start, limit)
+        args["amount"] = st.number_input("Amount (USD)", value=start, min_value=0.0, max_value=limit, step=1.0,
+                                         format="%.2f",
                                          key=f"edit_amount_{aid}")
         args["reason"] = st.text_input("Reason", value=str(args.get("reason", "")), key=f"edit_reason_{aid}")
     return args, problem

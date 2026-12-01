@@ -172,3 +172,11 @@ def test_recover_interrupted_runs_button_calls_reconcile(fake):
     next(b for b in at.sidebar.button if b.label == "Recover interrupted runs").click().run()
     assert svc.reconciled == 1
     assert any("Recovered 0 ticket(s)" in t for t in texts(at.sidebar.caption))
+
+
+def test_refund_amount_input_is_capped_at_the_refund_limit(fake, settings):
+    card = {**CARD, "tool": "issue_refund", "tier": 3, "args": {"amount": 49.0, "reason": "duplicate charge"}}
+    fake(card=card)
+    at = submit()
+    amount = at.number_input(key="edit_amount_card-1")
+    assert amount.max == settings.refund_limit and amount.value == 49.0
