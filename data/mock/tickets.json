@@ -1,0 +1,74 @@
+{
+  "CUST-1001": [
+    {
+      "ticket_id": "HIST-0001",
+      "date": "2026-08-12",
+      "summary": "Asked how to add a teammate",
+      "outcome": "resolved"
+    }
+  ],
+  "CUST-1002": [
+    {
+      "ticket_id": "HIST-0002",
+      "date": "2026-09-02",
+      "summary": "Asked whether the Free plan includes SSO",
+      "outcome": "resolved"
+    },
+    {
+      "ticket_id": "HIST-0003",
+      "date": "2026-10-15",
+      "summary": "Asked about the Pro automation rules feature",
+      "outcome": "resolved"
+    }
+  ],
+  "CUST-1003": [
+    {
+      "ticket_id": "HIST-0004",
+      "date": "2026-10-01",
+      "summary": "Requested email follow-ups only",
+      "outcome": "resolved"
+    }
+  ],
+  "CUST-1004": [
+    {
+      "ticket_id": "HIST-0005",
+      "date": "2026-07-20",
+      "summary": "Refund for a duplicate seat purchase",
+      "outcome": "refunded"
+    },
+    {
+      "ticket_id": "HIST-0006",
+      "date": "2026-09-18",
+      "summary": "Invoice address correction",
+      "outcome": "resolved"
+    },
+    {
+      "ticket_id": "HIST-0007",
+      "date": "2026-10-22",
+      "summary": "Question about the annual add-on",
+      "outcome": "resolved"
+    }
+  ],
+  "CUST-1006": [
+    {
+      "ticket_id": "HIST-0008",
+      "date": "2026-10-29",
+      "summary": "Payment failed on renewal",
+      "outcome": "escalated"
+    }
+  ],
+  "CUST-1008": [
+    {
+      "ticket_id": "HIST-0009",
+      "date": "2026-09-09",
+      "summary": "Requested phone contact for urgent issues",
+      "outcome": "resolved"
+    },
+    {
+      "ticket_id": "HIST-0010",
+      "date": "2026-10-11",
+      "summary": "Export to CSV failing",
+      "outcome": "resolved"
+    }
+  ]
+}

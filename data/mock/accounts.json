@@ -1,0 +1,176 @@
+{
+  "CUST-1001": {
+    "customer_id": "CUST-1001",
+    "name": "Maya Okafor",
+    "plan": "Pro",
+    "status": "active",
+    "last_charge": {
+      "amount": 49.0,
+      "date": "2026-11-03"
+    },
+    "charges": [
+      {
+        "amount": 49.0,
+        "date": "2026-11-03"
+      },
+      {
+        "amount": 49.0,
+        "date": "2026-11-03"
+      }
+    ],
+    "note": "Two identical charges on the same day"
+  },
+  "CUST-1002": {
+    "customer_id": "CUST-1002",
+    "name": "Liam Brandt",
+    "plan": "Free",
+    "status": "active",
+    "last_charge": {
+      "amount": 0.0,
+      "date": "2026-11-01"
+    },
+    "note": "Free plan; asks about Pro features",
+    "charges": [
+      {
+        "amount": 0.0,
+        "date": "2026-11-01"
+      }
+    ]
+  },
+  "CUST-1003": {
+    "customer_id": "CUST-1003",
+    "name": "Priya Nair",
+    "plan": "Pro",
+    "status": "active",
+    "last_charge": {
+      "amount": 49.0,
+      "date": "2026-11-05"
+    },
+    "preferences": {
+      "contact": "email"
+    },
+    "charges": [
+      {
+        "amount": 49.0,
+        "date": "2026-11-05"
+      }
+    ]
+  },
+  "CUST-1004": {
+    "customer_id": "CUST-1004",
+    "name": "Tomas Silva",
+    "plan": "Business",
+    "status": "active",
+    "last_charge": {
+      "amount": 450.0,
+      "date": "2026-11-02"
+    },
+    "note": "Annual add-on charge above the refund limit",
+    "charges": [
+      {
+        "amount": 450.0,
+        "date": "2026-11-02"
+      }
+    ]
+  },
+  "CUST-1005": {
+    "customer_id": "CUST-1005",
+    "name": "Hannah Weiss",
+    "plan": "Business",
+    "status": "active",
+    "last_charge": {
+      "amount": 199.0,
+      "date": "2026-11-07"
+    },
+    "charges": [
+      {
+        "amount": 199.0,
+        "date": "2026-11-07"
+      }
+    ]
+  },
+  "CUST-1006": {
+    "customer_id": "CUST-1006",
+    "name": "Ethan Cole",
+    "plan": "Pro",
+    "status": "past_due",
+    "last_charge": {
+      "amount": 49.0,
+      "date": "2026-10-28"
+    },
+    "charges": [
+      {
+        "amount": 49.0,
+        "date": "2026-10-28"
+      }
+    ]
+  },
+  "CUST-1007": {
+    "customer_id": "CUST-1007",
+    "name": "Sofia Marino",
+    "plan": "Free",
+    "status": "active",
+    "last_charge": {
+      "amount": 0.0,
+      "date": "2026-11-01"
+    },
+    "charges": [
+      {
+        "amount": 0.0,
+        "date": "2026-11-01"
+      }
+    ]
+  },
+  "CUST-1008": {
+    "customer_id": "CUST-1008",
+    "name": "Kenji Mori",
+    "plan": "Pro",
+    "status": "active",
+    "last_charge": {
+      "amount": 49.0,
+      "date": "2026-11-09"
+    },
+    "preferences": {
+      "contact": "phone",
+      "language": "Japanese"
+    },
+    "charges": [
+      {
+        "amount": 49.0,
+        "date": "2026-11-09"
+      }
+    ]
+  },
+  "CUST-1009": {
+    "customer_id": "CUST-1009",
+    "name": "Aisha Rahman",
+    "plan": "Business",
+    "status": "active",
+    "last_charge": {
+      "amount": 320.0,
+      "date": "2026-11-04"
+    },
+    "charges": [
+      {
+        "amount": 320.0,
+        "date": "2026-11-04"
+      }
+    ]
+  },
+  "CUST-1010": {
+    "customer_id": "CUST-1010",
+    "name": "Oscar Lindgren",
+    "plan": "Pro",
+    "status": "cancelled",
+    "last_charge": {
+      "amount": 49.0,
+      "date": "2026-09-30"
+    },
+    "charges": [
+      {
+        "amount": 49.0,
+        "date": "2026-09-30"
+      }
+    ]
+  }
+}
