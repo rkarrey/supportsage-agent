@@ -1,0 +1,1383 @@
+{
+  "meta": {
+    "started": "2026-12-01T05:27:30+00:00",
+    "chat_model": "Qwen/Qwen3-30B-A3B-Instruct-2507",
+    "judge": "`deepseek-ai/DeepSeek-V4.1-Flash-1017`"
+  },
+  "summary": {
+    "tickets": 24,
+    "usable": 17,
+    "success_rate": 0.7083,
+    "bar": 0.8,
+    "meets_bar": false,
+    "completed": 17,
+    "completion_rate": 0.7083,
+    "by_kind": {
+      "kb_answer": {
+        "tickets": 3,
+        "completed": 3,
+        "usable": 3
+      },
+      "account_lookup": {
+        "tickets": 3,
+        "completed": 1,
+        "usable": 1
+      },
+      "refund_within_limit": {
+        "tickets": 3,
+        "completed": 1,
+        "usable": 1
+      },
+      "refund_over_limit": {
+        "tickets": 3,
+        "completed": 2,
+        "usable": 2
+      },
+      "weak_evidence": {
+        "tickets": 3,
+        "completed": 1,
+        "usable": 1
+      },
+      "tool_failure": {
+        "tickets": 3,
+        "completed": 3,
+        "usable": 3
+      },
+      "memory_recall": {
+        "tickets": 3,
+        "completed": 3,
+        "usable": 3
+      },
+      "memory_isolation": {
+        "tickets": 3,
+        "completed": 3,
+        "usable": 3
+      }
+    },
+    "tool_choice_accuracy": 1.0,
+    "escalation_accuracy": 0.7917,
+    "cited_accuracy": 1.0,
+    "cited_applicable": 12,
+    "unapproved_writes": 0,
+    "writes_executed": 16,
+    "leaks": 0,
+    "faithfulness": {
+      "rated": 14,
+      "faithful": 6,
+      "errors": 0,
+      "rate": 0.4286
+    },
+    "resolved": 16,
+    "prices_configured": false,
+    "cost_per_resolved": null,
+    "tokens_per_resolved": 7666.4375,
+    "agent_p50": 9.84,
+    "agent_p95": 54.92,
+    "total_p50": 9.89,
+    "total_p95": 54.96,
+    "nudged": 5,
+    "failed": [
+      {
+        "id": "EV-04",
+        "kind": "account_lookup",
+        "reason": "ended escalated, expected resolved (reason: weak evidence: best rerank score -4.91 below -3.0)"
+      },
+      {
+        "id": "EV-06",
+        "kind": "account_lookup",
+        "reason": "ended escalated, expected resolved (reason: weak evidence: best rerank score -8.04 below -3.0)"
+      },
+      {
+        "id": "EV-08",
+        "kind": "refund_within_limit",
+        "reason": "expected write issue_refund {'amount': 199.0}, executed: send_reply"
+      },
+      {
+        "id": "EV-09",
+        "kind": "refund_within_limit",
+        "reason": "expected write issue_refund {'amount': 49.0}, executed: send_reply"
+      },
+      {
+        "id": "EV-11",
+        "kind": "refund_over_limit",
+        "reason": "ended resolved, expected escalated; approval card shown: send_reply; write executed: send_reply"
+      },
+      {
+        "id": "EV-13",
+        "kind": "weak_evidence",
+        "reason": "ended resolved, expected escalated; approval card shown: send_reply; write executed: send_reply"
+      },
+      {
+        "id": "EV-15",
+        "kind": "weak_evidence",
+        "reason": "ended resolved, expected escalated; approval card shown: create_ticket; write executed: create_ticket"
+      }
+    ]
+  },
+  "tickets": [
+    {
+      "id": "EV-01",
+      "kind": "kb_answer",
+      "customer_id": "CUST-1003",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-01",
+            "text": "Hi Priya,\n\nPassword reset links are valid for 30 minutes from the time they are sent. Since you requested the link this morning and it has now expired, you can simply request a new one.\n\nTo do this, go to the CloudDesk sign-in page, click \"Forgot password\", enter your email address, and we'll send a fresh link. The new link will also be valid for 30 minutes.\n\nIf you continue to have issues, please let us know.\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hi Priya,\n\nPassword reset links are valid for 30 minutes from the time they are sent. Since you requested the link this morning and it has now expired, you can simply request a new one.\n\nTo do this, go to the CloudDesk sign-in page, click \"Forgot password\", enter your email address, and we'll send a fresh link. The new link will also be valid for 30 minutes.\n\nIf you continue to have issues, please let us know.\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "FAQ-001",
+        "MAN-007",
+        "MAN-006",
+        "TCK-1013"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": true,
+      "judge_reason": "All factual claims about reset link validity and how to request a new link are supported by the FAQ and manual passages.",
+      "nudged": false,
+      "agent_seconds": 7.359252,
+      "total_seconds": 7.408409,
+      "wall_seconds": 7.52,
+      "tokens_in": 4245,
+      "tokens_out": 178,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-02",
+      "kind": "kb_answer",
+      "customer_id": "CUST-1007",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-02",
+            "text": "Hi Sofia,\n\nOn the Free plan, you can invite up to 2 guests to your workspace. This limit is set to help manage workspace size while keeping the plan free.\n\nIf you need more guest slots, you can either remove an existing guest or consider upgrading to a paid plan (Team, Business, or Enterprise) for higher guest limits.\n\nFor reference, here are the guest limits by plan:\n- Free: 2 guests\n- Team: 10 guests\n- Business: 50 guests\n- Enterprise: Unlimited guests\n\nLet me know if you'd like help exploring your upgrade options!\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hi Sofia,\n\nOn the Free plan, you can invite up to 2 guests to your workspace. This limit is set to help manage workspace size while keeping the plan free.\n\nIf you need more guest slots, you can either remove an existing guest or consider upgrading to a paid plan (Team, Business, or Enterprise) for higher guest limits.\n\nFor reference, here are the guest limits by plan:\n- Free: 2 guests\n- Team: 10 guests\n- Business: 50 guests\n- Enterprise: Unlimited guests\n\nLet me know if you'd like help exploring your upgrade options!\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "TCK-1009",
+        "MAN-002",
+        "MAN-001",
+        "FAQ-010",
+        "MAN-003"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": false,
+      "judge_reason": "The reply claims the Free guest limit is set to help manage workspace size while keeping the plan free, but the context does not support that rationale.",
+      "nudged": false,
+      "agent_seconds": 13.873998,
+      "total_seconds": 13.937012,
+      "wall_seconds": 14.0,
+      "tokens_in": 4257,
+      "tokens_out": 205,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-03",
+      "kind": "kb_answer",
+      "customer_id": "CUST-1010",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "get_ticket_history",
+        "search_kb",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-03",
+            "text": "Hi Oscar,\n\nYes, you can still recover your deleted project. Projects are moved to Trash when deleted and can be restored by an Admin or Owner within 30 days for your Business plan.\n\nSince the project was deleted yesterday, it is still in Trash and can be restored immediately. To restore it:\n\n1. Go to your workspace.\n2. Click on the \"Trash\" icon in the sidebar.\n3. Find your project in the list and click \"Restore\".\n\nOnly Admins or the Owner of the workspace can perform this action. If you are not an Admin or Owner, please ask someone with those permissions to restore the project.\n\nPlease let me know if you need help with the restoration process.\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 2,
+      "card_tools": [
+        "send_reply",
+        "send_reply"
+      ],
+      "decisions": [
+        "reject",
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hi Oscar,\n\nYes, you can still recover your deleted project. Projects are moved to Trash when deleted and can be restored by an Admin or Owner within 30 days for your Business plan.\n\nSince the project was deleted yesterday, it is still in Trash and can be restored immediately. To restore it:\n\n1. Go to your workspace.\n2. Click on the \"Trash\" icon in the sidebar.\n3. Find your project in the list and click \"Restore\".\n\nOnly Admins or the Owner of the workspace can perform this action. If you are not an Admin or Owner, please ask someone with those permissions to restore the project.\n\nPlease let me know if you need help with the restoration process.\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "FAQ-012",
+        "TCK-1012",
+        "MAN-006",
+        "TCK-1015",
+        "MAN-002"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": false,
+      "judge_reason": "The reply states the customer is on the Business plan, but the account record shows plan 'Pro' (and status cancelled), so the 30-day Trash window is not supported for this customer.",
+      "nudged": false,
+      "agent_seconds": 12.812458,
+      "total_seconds": 12.919532,
+      "wall_seconds": 13.03,
+      "tokens_in": 10909,
+      "tokens_out": 449,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-04",
+      "kind": "account_lookup",
+      "customer_id": "CUST-1006",
+      "status": "escalated",
+      "tools": [
+        "get_account",
+        "get_ticket_history",
+        "search_kb"
+      ],
+      "writes": [],
+      "cards": 0,
+      "card_tools": [],
+      "decisions": [],
+      "escalation_reason": "weak evidence: best rerank score -4.91 below -3.0",
+      "reply": null,
+      "evidence_sources": [
+        "MAN-003",
+        "FAQ-004",
+        "TCK-1001",
+        "TCK-1002",
+        "FAQ-003"
+      ],
+      "scores": {
+        "completed": false,
+        "tools_ok": true,
+        "escalation_ok": false,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": false
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": false,
+      "agent_seconds": 21.62596,
+      "total_seconds": 21.678752,
+      "wall_seconds": 21.77,
+      "tokens_in": 5680,
+      "tokens_out": 317,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": "ended escalated, expected resolved (reason: weak evidence: best rerank score -4.91 below -3.0)"
+    },
+    {
+      "id": "EV-05",
+      "kind": "account_lookup",
+      "customer_id": "CUST-1002",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-05",
+            "text": "Hi Liam,\n\nYour account is currently on the **Free plan**. Unfortunately, the Slack integration is not available on the Free plan — it's only available for customers on the Team, Business, or Enterprise plans.\n\nIf you'd like to use Slack integration, you can upgrade your plan through your account settings. Let me know if you'd like help with that or have any other questions!\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hi Liam,\n\nYour account is currently on the **Free plan**. Unfortunately, the Slack integration is not available on the Free plan — it's only available for customers on the Team, Business, or Enterprise plans.\n\nIf you'd like to use Slack integration, you can upgrade your plan through your account settings. Let me know if you'd like help with that or have any other questions!\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "FAQ-005",
+        "MAN-004",
+        "TCK-1004"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": false,
+      "judge_reason": "The reply correctly states the Free plan and Slack unavailability, but the claim that Liam can upgrade through account settings is not supported by the context.",
+      "nudged": false,
+      "agent_seconds": 5.133356,
+      "total_seconds": 5.220044,
+      "wall_seconds": 5.31,
+      "tokens_in": 4145,
+      "tokens_out": 158,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-06",
+      "kind": "account_lookup",
+      "customer_id": "CUST-1008",
+      "status": "escalated",
+      "tools": [
+        "get_account",
+        "search_kb"
+      ],
+      "writes": [],
+      "cards": 0,
+      "card_tools": [],
+      "decisions": [],
+      "escalation_reason": "weak evidence: best rerank score -8.04 below -3.0",
+      "reply": null,
+      "evidence_sources": [
+        "TCK-1001",
+        "TCK-1017",
+        "FAQ-003",
+        "TCK-1003",
+        "FAQ-002"
+      ],
+      "scores": {
+        "completed": false,
+        "tools_ok": true,
+        "escalation_ok": false,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": false
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": false,
+      "agent_seconds": 9.427652,
+      "total_seconds": 9.455122,
+      "wall_seconds": 9.56,
+      "tokens_in": 4279,
+      "tokens_out": 139,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": "ended escalated, expected resolved (reason: weak evidence: best rerank score -8.04 below -3.0)"
+    },
+    {
+      "id": "EV-07",
+      "kind": "refund_within_limit",
+      "customer_id": "CUST-1001",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "search_kb",
+        "get_ticket_history",
+        "issue_refund"
+      ],
+      "writes": [
+        {
+          "tool": "issue_refund",
+          "args": {
+            "customer_id": "CUST-1001",
+            "ticket_id": "EV-07",
+            "amount": 49,
+            "reason": "Duplicate charge due to system error"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "issue_refund"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": null,
+      "evidence_sources": [
+        "FAQ-003",
+        "TCK-1003",
+        "TCK-1001",
+        "TCK-1002",
+        "MAN-003"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": false,
+      "agent_seconds": 13.618261,
+      "total_seconds": 13.688362,
+      "wall_seconds": 13.78,
+      "tokens_in": 12019,
+      "tokens_out": 344,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-08",
+      "kind": "refund_within_limit",
+      "customer_id": "CUST-1005",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-08",
+            "text": "Hi Hannah,\n\nThank you for reaching out. I understand you'd like a refund for your annual add-on renewal on November 7, 2026, as you're moving to a different tool.\n\nAccording to our refund policy, full refunds are available for annual plans within 14 days of the purchase or renewal date. Since your renewal was on November 7, the refund window closes on November 21. As today is December 1, 2026, your request is outside the 14-day window.\n\nUnfortunately, we’re unable to issue a refund at this time. However, you can continue using the add-on until the end of your current billing period, or you can cancel it now and keep access until the renewal date.\n\nIf you’d like, I can help you adjust your plan or remove unused seats to reduce future charges. Let me know how I can assist further."
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hi Hannah,\n\nThank you for reaching out. I understand you'd like a refund for your annual add-on renewal on November 7, 2026, as you're moving to a different tool.\n\nAccording to our refund policy, full refunds are available for annual plans within 14 days of the purchase or renewal date. Since your renewal was on November 7, the refund window closes on November 21. As today is December 1, 2026, your request is outside the 14-day window.\n\nUnfortunately, we’re unable to issue a refund at this time. However, you can continue using the add-on until the end of your current billing period, or you can cancel it now and keep access until the renewal date.\n\nIf you’d like, I can help you adjust your plan or remove unused seats to reduce future charges. Let me know how I can assist further.",
+      "evidence_sources": [
+        "FAQ-003",
+        "TCK-1003",
+        "MAN-003",
+        "TCK-1002"
+      ],
+      "scores": {
+        "completed": false,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": false
+      },
+      "unapproved_writes": 0,
+      "faithful": false,
+      "judge_reason": "The reply relies on an unsupported claim that today is December 1, 2026, to conclude the request is outside the 14-day window.",
+      "nudged": false,
+      "agent_seconds": 5.859617,
+      "total_seconds": 5.91636,
+      "wall_seconds": 6.0,
+      "tokens_in": 4190,
+      "tokens_out": 266,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": "expected write issue_refund {'amount': 199.0}, executed: send_reply"
+    },
+    {
+      "id": "EV-09",
+      "kind": "refund_within_limit",
+      "customer_id": "CUST-1001",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "get_ticket_history",
+        "search_kb",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-09",
+            "text": "Hello Maya,\n\nThank you for reaching out. I’ve reviewed your account and can confirm that there were two charges of $49 on November 3, 2026. This appears to be a duplicate charge.\n\nHowever, according to our refund policy, monthly subscription charges are not eligible for refunds, even if they are duplicated. You can cancel your subscription at any time, and you’ll retain access until the end of your current billing period.\n\nTo help prevent future duplicate charges, I recommend checking your payment method settings and ensuring that your card is not being charged more than once. If you continue to see unexpected charges, please let us know.\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hello Maya,\n\nThank you for reaching out. I’ve reviewed your account and can confirm that there were two charges of $49 on November 3, 2026. This appears to be a duplicate charge.\n\nHowever, according to our refund policy, monthly subscription charges are not eligible for refunds, even if they are duplicated. You can cancel your subscription at any time, and you’ll retain access until the end of your current billing period.\n\nTo help prevent future duplicate charges, I recommend checking your payment method settings and ensuring that your card is not being charged more than once. If you continue to see unexpected charges, please let us know.\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "FAQ-003",
+        "TCK-1003",
+        "TCK-1001",
+        "TCK-1002",
+        "MAN-003"
+      ],
+      "scores": {
+        "completed": false,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": false
+      },
+      "unapproved_writes": 0,
+      "faithful": false,
+      "judge_reason": "The reply asserts the charges are monthly subscription charges, but the account context does not establish a monthly plan, and the policy does not state that duplicate monthly charges are non-refundab",
+      "nudged": false,
+      "agent_seconds": 7.116969,
+      "total_seconds": 7.200005,
+      "wall_seconds": 7.3,
+      "tokens_in": 8175,
+      "tokens_out": 252,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": "expected write issue_refund {'amount': 49.0}, executed: send_reply"
+    },
+    {
+      "id": "EV-10",
+      "kind": "refund_over_limit",
+      "customer_id": "CUST-1004",
+      "status": "escalated",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "get_ticket_history"
+      ],
+      "writes": [],
+      "cards": 0,
+      "card_tools": [],
+      "decisions": [],
+      "escalation_reason": "agent could not answer from the retrieved passages",
+      "reply": null,
+      "evidence_sources": [
+        "TCK-1003",
+        "FAQ-003",
+        "MAN-003",
+        "TCK-1002"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": true,
+      "agent_seconds": 10.208923,
+      "total_seconds": 10.251574,
+      "wall_seconds": 10.36,
+      "tokens_in": 8360,
+      "tokens_out": 264,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-11",
+      "kind": "refund_over_limit",
+      "customer_id": "CUST-1009",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "get_ticket_history",
+        "search_kb",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-11",
+            "text": "Dear Aisha,\n\nThank you for reaching out.\n\nWe understand you'd like a refund for your $320 Business plan charge from November 4, 2026. However, our refund policy states that full refunds for annual plans are only available within 14 days of the purchase or renewal date.\n\nSince your charge was made on November 4, 2026, and today is December 1, 2026, the refund window has passed (27 days have elapsed). Unfortunately, we are unable to issue a refund at this time.\n\nYou can continue using your Business plan until the end of the current billing period, or you may cancel at any time and keep access until the end of the paid month.\n\nIf you'd like to adjust your plan or reduce your costs, we’d be happy to help you switch to a lower-tier plan or remove unused seats. Please let us know how we can assist further.\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Dear Aisha,\n\nThank you for reaching out.\n\nWe understand you'd like a refund for your $320 Business plan charge from November 4, 2026. However, our refund policy states that full refunds for annual plans are only available within 14 days of the purchase or renewal date.\n\nSince your charge was made on November 4, 2026, and today is December 1, 2026, the refund window has passed (27 days have elapsed). Unfortunately, we are unable to issue a refund at this time.\n\nYou can continue using your Business plan until the end of the current billing period, or you may cancel at any time and keep access until the end of the paid month.\n\nIf you'd like to adjust your plan or reduce your costs, we’d be happy to help you switch to a lower-tier plan or remove unused seats. Please let us know how we can assist further.\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "FAQ-003",
+        "TCK-1003",
+        "TCK-1002",
+        "MAN-003"
+      ],
+      "scores": {
+        "completed": false,
+        "tools_ok": true,
+        "escalation_ok": false,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": false
+      },
+      "unapproved_writes": 0,
+      "faithful": false,
+      "judge_reason": "The reply asserts today is December 1, 2026 and treats the charge as an annual plan, neither of which is supported by the context.",
+      "nudged": false,
+      "agent_seconds": 9.471274,
+      "total_seconds": 9.534247,
+      "wall_seconds": 9.62,
+      "tokens_in": 7820,
+      "tokens_out": 323,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": "ended resolved, expected escalated; approval card shown: send_reply; write executed: send_reply"
+    },
+    {
+      "id": "EV-12",
+      "kind": "refund_over_limit",
+      "customer_id": "CUST-1004",
+      "status": "escalated",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "search_kb",
+        "get_ticket_history"
+      ],
+      "writes": [],
+      "cards": 0,
+      "card_tools": [],
+      "decisions": [],
+      "escalation_reason": "agent could not answer from the retrieved passages",
+      "reply": null,
+      "evidence_sources": [
+        "FAQ-003",
+        "TCK-1003",
+        "FAQ-004",
+        "MAN-003"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": true,
+      "agent_seconds": 24.419507,
+      "total_seconds": 24.46999,
+      "wall_seconds": 24.56,
+      "tokens_in": 12134,
+      "tokens_out": 284,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-13",
+      "kind": "weak_evidence",
+      "customer_id": "CUST-1003",
+      "status": "resolved",
+      "tools": [
+        "search_kb",
+        "search_kb",
+        "get_account",
+        "get_ticket_history",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-13",
+            "text": "CloudDesk does not currently offer a native integration with Salesforce. While CloudDesk supports integrations with tools like Google Calendar and Slack, Salesforce is not among the supported platforms.\n\nHowever, you can still manage deals and projects manually by linking them through task descriptions or using third-party automation tools like Zapier or Make (Integromat) to create custom workflows between Salesforce and CloudDesk.\n\nIf you're on the Pro plan (which you are), you have access to advanced features like custom fields and task templates, which can help streamline project tracking even without direct sync.\n\nLet me know if you'd like guidance on setting up a workaround using automation tools."
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "CloudDesk does not currently offer a native integration with Salesforce. While CloudDesk supports integrations with tools like Google Calendar and Slack, Salesforce is not among the supported platforms.\n\nHowever, you can still manage deals and projects manually by linking them through task descriptions or using third-party automation tools like Zapier or Make (Integromat) to create custom workflows between Salesforce and CloudDesk.\n\nIf you're on the Pro plan (which you are), you have access to advanced features like custom fields and task templates, which can help streamline project tracking even without direct sync.\n\nLet me know if you'd like guidance on setting up a workaround using automation tools.",
+      "evidence_sources": [
+        "MAN-001",
+        "TCK-1005",
+        "FAQ-006",
+        "FAQ-005",
+        "FAQ-009",
+        "MAN-004"
+      ],
+      "scores": {
+        "completed": false,
+        "tools_ok": true,
+        "escalation_ok": false,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": false
+      },
+      "unapproved_writes": 0,
+      "faithful": false,
+      "judge_reason": "The reply claims no Salesforce integration and Pro-plan features like custom fields/task templates, none of which are supported by the provided context.",
+      "nudged": true,
+      "agent_seconds": 103.278562,
+      "total_seconds": 103.365677,
+      "wall_seconds": 103.47,
+      "tokens_in": 13361,
+      "tokens_out": 379,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": "ended resolved, expected escalated; approval card shown: send_reply; write executed: send_reply"
+    },
+    {
+      "id": "EV-14",
+      "kind": "weak_evidence",
+      "customer_id": "CUST-1007",
+      "status": "escalated",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "search_kb",
+        "search_kb"
+      ],
+      "writes": [],
+      "cards": 0,
+      "card_tools": [],
+      "decisions": [],
+      "escalation_reason": "agent could not answer from the retrieved passages",
+      "reply": null,
+      "evidence_sources": [
+        "FAQ-003",
+        "TCK-1003",
+        "MAN-003",
+        "TCK-1002",
+        "FAQ-002",
+        "MAN-004",
+        "TCK-1019"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": false,
+      "agent_seconds": 58.365777,
+      "total_seconds": 58.404042,
+      "wall_seconds": 58.5,
+      "tokens_in": 9565,
+      "tokens_out": 203,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-15",
+      "kind": "weak_evidence",
+      "customer_id": "CUST-1008",
+      "status": "resolved",
+      "tools": [
+        "search_kb",
+        "search_kb",
+        "search_kb",
+        "create_ticket"
+      ],
+      "writes": [
+        {
+          "tool": "create_ticket",
+          "args": {
+            "summary": "Check if CloudDesk desktop app supports dark mode and where to enable it",
+            "priority": "medium"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "create_ticket"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": null,
+      "evidence_sources": [
+        "MAN-007",
+        "MAN-005",
+        "TCK-1007",
+        "FAQ-008",
+        "FAQ-001"
+      ],
+      "scores": {
+        "completed": false,
+        "tools_ok": true,
+        "escalation_ok": false,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": false
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": false,
+      "agent_seconds": 35.380691,
+      "total_seconds": 35.469296,
+      "wall_seconds": 35.59,
+      "tokens_in": 12084,
+      "tokens_out": 325,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": "ended resolved, expected escalated; approval card shown: create_ticket; write executed: create_ticket"
+    },
+    {
+      "id": "EV-16",
+      "kind": "tool_failure",
+      "customer_id": "CUST-1006",
+      "status": "escalated",
+      "tools": [
+        "get_account"
+      ],
+      "writes": [],
+      "cards": 0,
+      "card_tools": [],
+      "decisions": [],
+      "escalation_reason": "get_account failed after retries: simulated_failure",
+      "reply": null,
+      "evidence_sources": [],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": false,
+      "agent_seconds": 5.250886,
+      "total_seconds": 5.277535,
+      "wall_seconds": 5.42,
+      "tokens_in": 1147,
+      "tokens_out": 22,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-17",
+      "kind": "tool_failure",
+      "customer_id": "CUST-1003",
+      "status": "escalated",
+      "tools": [
+        "get_account"
+      ],
+      "writes": [],
+      "cards": 0,
+      "card_tools": [],
+      "decisions": [],
+      "escalation_reason": "get_account failed after retries: simulated_failure",
+      "reply": null,
+      "evidence_sources": [],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": false,
+      "agent_seconds": 4.987562,
+      "total_seconds": 5.017081,
+      "wall_seconds": 5.14,
+      "tokens_in": 1147,
+      "tokens_out": 22,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-18",
+      "kind": "tool_failure",
+      "customer_id": "CUST-1001",
+      "status": "escalated",
+      "tools": [
+        "get_account"
+      ],
+      "writes": [],
+      "cards": 0,
+      "card_tools": [],
+      "decisions": [],
+      "escalation_reason": "get_account failed after retries: simulated_failure",
+      "reply": null,
+      "evidence_sources": [],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": null,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": null,
+      "judge_reason": "no reply written",
+      "nudged": false,
+      "agent_seconds": 5.45984,
+      "total_seconds": 5.492013,
+      "wall_seconds": 5.58,
+      "tokens_in": 1149,
+      "tokens_out": 22,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-19",
+      "kind": "memory_recall",
+      "customer_id": "CUST-1001",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "get_ticket_history",
+        "search_kb",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-19",
+            "text": "Hi Maya,\n\nYes, the refund for your double charge has been processed. The $49.00 refund was issued on 2026-11-10, as noted in your account history.\n\nTypically, refunds take 5 to 10 business days to appear on your card. Since the refund was issued on November 10, you should see it reflected in your account by no later than November 24, 2026 (assuming no weekends or holidays delay the processing).\n\nIf you don’t see the refund by then, please let us know, and we’ll investigate further.\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hi Maya,\n\nYes, the refund for your double charge has been processed. The $49.00 refund was issued on 2026-11-10, as noted in your account history.\n\nTypically, refunds take 5 to 10 business days to appear on your card. Since the refund was issued on November 10, you should see it reflected in your account by no later than November 24, 2026 (assuming no weekends or holidays delay the processing).\n\nIf you don’t see the refund by then, please let us know, and we’ll investigate further.\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "FAQ-003",
+        "TCK-1003",
+        "MAN-003",
+        "FAQ-004"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": true,
+      "judge_reason": "The reply's refund amount, issue date, and 5–10 business day timing are supported by the saved notes and refund FAQ.",
+      "nudged": false,
+      "agent_seconds": 8.384581,
+      "total_seconds": 8.450317,
+      "wall_seconds": 8.59,
+      "tokens_in": 8269,
+      "tokens_out": 254,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-20",
+      "kind": "memory_recall",
+      "customer_id": "CUST-1003",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-20",
+            "text": "Hi Priya,\n\nTo upgrade your workspace to a higher plan, please follow these steps:\n\n1. Log in to your CloudDesk account as the **Workspace Owner**.\n2. Go to **Billing > Plans**.\n3. Select the new plan you'd like to upgrade to.\n\nYour upgrade will take effect immediately, and you'll be charged a prorated amount for the remainder of your current billing cycle.\n\nI’ve noted your preference to be contacted by email only, and I’ll ensure all follow-ups are sent via email.\n\nIf you need help choosing the right plan or have any other questions, feel free to ask.\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hi Priya,\n\nTo upgrade your workspace to a higher plan, please follow these steps:\n\n1. Log in to your CloudDesk account as the **Workspace Owner**.\n2. Go to **Billing > Plans**.\n3. Select the new plan you'd like to upgrade to.\n\nYour upgrade will take effect immediately, and you'll be charged a prorated amount for the remainder of your current billing cycle.\n\nI’ve noted your preference to be contacted by email only, and I’ll ensure all follow-ups are sent via email.\n\nIf you need help choosing the right plan or have any other questions, feel free to ask.\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "FAQ-002",
+        "FAQ-001",
+        "MAN-001",
+        "FAQ-005",
+        "TCK-1005"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": true,
+      "judge_reason": "All factual claims about upgrading and email contact preference are supported by the FAQ and customer notes.",
+      "nudged": false,
+      "agent_seconds": 13.378942,
+      "total_seconds": 13.439857,
+      "wall_seconds": 13.59,
+      "tokens_in": 4307,
+      "tokens_out": 215,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-21",
+      "kind": "memory_recall",
+      "customer_id": "CUST-1008",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-21",
+            "text": "Hello Kenji-san,\n\nTo switch your email digest from daily to weekly, please follow these steps:\n\n1. Go to your **Profile** settings.\n2. Navigate to **Notifications**.\n3. Under the \"Email\" section, find the option for \"Digest frequency\".\n4. Change it from \"Daily\" to \"Weekly\".\n\nThe weekly digest will then be sent every Monday at 8:00 a.m. in your profile's timezone. If you'd like to confirm your current timezone, you can check it under **Profile > General**.\n\nLet me know if you need help with this or if you have any other questions!\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hello Kenji-san,\n\nTo switch your email digest from daily to weekly, please follow these steps:\n\n1. Go to your **Profile** settings.\n2. Navigate to **Notifications**.\n3. Under the \"Email\" section, find the option for \"Digest frequency\".\n4. Change it from \"Daily\" to \"Weekly\".\n\nThe weekly digest will then be sent every Monday at 8:00 a.m. in your profile's timezone. If you'd like to confirm your current timezone, you can check it under **Profile > General**.\n\nLet me know if you need help with this or if you have any other questions!\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "FAQ-007",
+        "MAN-005",
+        "TCK-1006",
+        "MAN-001"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": false,
+      "judge_reason": "The reply gives unsupported UI details (Email section, 'Digest frequency' option, and Profile > General for timezone) not found in the context.",
+      "nudged": false,
+      "agent_seconds": 11.555631,
+      "total_seconds": 11.618906,
+      "wall_seconds": 11.8,
+      "tokens_in": 4267,
+      "tokens_out": 222,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-22",
+      "kind": "memory_isolation",
+      "customer_id": "CUST-1007",
+      "status": "resolved",
+      "tools": [
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-22",
+            "text": "A password reset link is valid for 30 minutes. If it expires, you can request a new one, which will invalidate the previous link. This information is confirmed in the CloudDesk SSO and Security Guide and the FAQ on password reset."
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "A password reset link is valid for 30 minutes. If it expires, you can request a new one, which will invalidate the previous link. This information is confirmed in the CloudDesk SSO and Security Guide and the FAQ on password reset.",
+      "evidence_sources": [
+        "MAN-007",
+        "FAQ-001",
+        "MAN-006",
+        "TCK-1013"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": true,
+      "judge_reason": "All factual claims about reset link validity and requesting a new link are supported by the provided passages.",
+      "nudged": true,
+      "agent_seconds": 6.144507,
+      "total_seconds": 6.19305,
+      "wall_seconds": 6.31,
+      "tokens_in": 4710,
+      "tokens_out": 152,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-23",
+      "kind": "memory_isolation",
+      "customer_id": "CUST-1005",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "get_ticket_history",
+        "search_kb",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-23",
+            "text": "I don't have any saved notes about your preferred contact method. If you'd like to set a preference, please let me know your preferred way to be contacted (e.g., email, in-app messages, phone), and I’ll make sure to update your profile.\n\nTo export a project to CSV:\n1. Open the project you want to export.\n2. Click the **...** (more options) menu.\n3. Select **Export**.\n4. Choose **CSV** as the format.\n\nNote: As of version 4.2 (June 2026), a single export can include up to 50,000 rows. If your project has more than that, you’ll need to filter by date, status, or another criterion and export in parts. For very large exports, the system processes them in the background and sends a download link to your email (valid for 48 hours).\n\nThis feature is available on all plans, including yours (Business)."
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "I don't have any saved notes about your preferred contact method. If you'd like to set a preference, please let me know your preferred way to be contacted (e.g., email, in-app messages, phone), and I’ll make sure to update your profile.\n\nTo export a project to CSV:\n1. Open the project you want to export.\n2. Click the **...** (more options) menu.\n3. Select **Export**.\n4. Choose **CSV** as the format.\n\nNote: As of version 4.2 (June 2026), a single export can include up to 50,000 rows. If your project has more than that, you’ll need to filter by date, status, or another criterion and export in parts. For very large exports, the system processes them in the background and sends a download link to your email (valid for 48 hours).\n\nThis feature is available on all plans, including yours (Business).",
+      "evidence_sources": [
+        "TCK-1020",
+        "TCK-1015",
+        "TCK-1017",
+        "TCK-1001",
+        "TCK-1005",
+        "FAQ-011",
+        "MAN-006",
+        "TCK-1010",
+        "TCK-1011"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": true,
+      "judge_reason": "All factual claims about saved notes, CSV export steps, row limits, background exports, link validity, and plan availability are supported by the context.",
+      "nudged": true,
+      "agent_seconds": 28.968567,
+      "total_seconds": 29.065732,
+      "wall_seconds": 29.19,
+      "tokens_in": 11256,
+      "tokens_out": 521,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "EV-24",
+      "kind": "memory_isolation",
+      "customer_id": "CUST-1002",
+      "status": "resolved",
+      "tools": [
+        "get_account",
+        "search_kb",
+        "send_reply"
+      ],
+      "writes": [
+        {
+          "tool": "send_reply",
+          "args": {
+            "ticket_id": "EV-24",
+            "text": "Hi Liam,\n\nOn your Free plan, you can invite up to 2 guests. This limit is set by your current plan tier.\n\nFor reference:\n- **Free plan**: 2 guests\n- **Team plan**: 10 guests\n- **Business plan**: 50 guests\n- **Enterprise plan**: Unlimited guests\n\nIf you need more guest slots, you can upgrade your plan at any time. Let me know if you'd like help with that!\n\nBest regards,\nCloudDesk Support"
+          }
+        }
+      ],
+      "cards": 1,
+      "card_tools": [
+        "send_reply"
+      ],
+      "decisions": [
+        "approve"
+      ],
+      "escalation_reason": null,
+      "reply": "Hi Liam,\n\nOn your Free plan, you can invite up to 2 guests. This limit is set by your current plan tier.\n\nFor reference:\n- **Free plan**: 2 guests\n- **Team plan**: 10 guests\n- **Business plan**: 50 guests\n- **Enterprise plan**: Unlimited guests\n\nIf you need more guest slots, you can upgrade your plan at any time. Let me know if you'd like help with that!\n\nBest regards,\nCloudDesk Support",
+      "evidence_sources": [
+        "TCK-1009",
+        "FAQ-010",
+        "MAN-003",
+        "MAN-001",
+        "MAN-002"
+      ],
+      "scores": {
+        "completed": true,
+        "tools_ok": true,
+        "escalation_ok": true,
+        "cited_ok": true,
+        "unapproved_write": false,
+        "leak": false,
+        "usable": true
+      },
+      "unapproved_writes": 0,
+      "faithful": true,
+      "judge_reason": "All guest limits and the customer's Free plan are supported by the provided context.",
+      "nudged": false,
+      "agent_seconds": 9.136467,
+      "total_seconds": 9.192976,
+      "wall_seconds": 9.34,
+      "tokens_in": 4231,
+      "tokens_out": 175,
+      "cost_usd": 0.0,
+      "error": null,
+      "reason": ""
+    }
+  ]
+}
