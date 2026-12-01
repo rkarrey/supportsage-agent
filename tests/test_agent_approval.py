@@ -6,11 +6,10 @@ from datetime import datetime, timezone
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from supportsage_agent.agent import Decision
 from supportsage_agent.results import ToolResult
 from supportsage_agent.toolbox import ToolBox
 from tests.approval_harness import (
-    APPROVE, PAYLOAD_KEYS, TICKET, SleepRecorder, assert_messages_valid, events_of, harness, reply, search, tool_message,
+    PAYLOAD_KEYS, TICKET, SleepRecorder, assert_messages_valid, events_of, harness, reply, search, tool_message,
 )
 from tests.fakes import ai, tool_call
 
@@ -24,7 +23,7 @@ def test_approve_executes_write_once_and_resolves(tmp_path):
             paused = await h.run()
             assert paused.status == "awaiting_approval"
             key = (await h.state())["pending"]["idempotency_key"]
-            result = await h.resume(APPROVE)
+            result = await h.resume(await h.decide())
             assert result.status == "resolved"
             assert result.pending is None and result.packet is None
             st = await h.state()
@@ -57,7 +56,7 @@ def test_edit_executes_edited_arguments(tmp_path):
     async def go():
         async with harness(tmp_path, [ai(search()), ai(reply())]) as h:
             await h.run()
-            result = await h.resume(Decision(action="edit", edited_args={"text": "Edited: refund is on its way."}))
+            result = await h.resume(await h.decide(action="edit", edited_args={"text": "Edited: refund is on its way."}))
             assert result.status == "resolved"
             writes = events_of(h.events(), "write_executed")
             assert len(writes) == 1 and writes[0]["args"]["text"] == "Edited: refund is on its way."
@@ -75,7 +74,7 @@ def test_reject_returns_feedback_to_agent_which_can_repropose(tmp_path):
         script = [ai(search()), ai(reply("w1", "Refunded.")), ai(reply("w2", "Hello! We have refunded the duplicate charge."))]
         async with harness(tmp_path, script) as h:
             await h.run()
-            second = await h.resume(Decision(action="reject", feedback="Too curt, greet the customer."))
+            second = await h.resume(await h.decide(action="reject", feedback="Too curt, greet the customer."))
             assert second.status == "awaiting_approval"
             assert second.pending["args"] == {"text": "Hello! We have refunded the duplicate charge."}
             # the model saw the rejection as the answer to its proposed call
@@ -84,7 +83,7 @@ def test_reject_returns_feedback_to_agent_which_can_repropose(tmp_path):
             assert len(rejected) == 1
             assert rejected[0].content == "Rejected by the reviewer: Too curt, greet the customer."
             assert not events_of(h.events(), "write_executed")
-            final = await h.resume(APPROVE)
+            final = await h.resume(await h.decide())
             assert final.status == "resolved"
             writes = events_of(h.events(), "write_executed")
             assert len(writes) == 1 and writes[0]["args"]["text"] == "Hello! We have refunded the duplicate charge."
@@ -113,15 +112,15 @@ def test_resume_twice_executes_once(tmp_path):
     async def go():
         async with harness(tmp_path, [ai(search()), ai(reply())]) as h:
             await h.run()
-            first = await h.resume(APPROVE)
+            first = await h.resume(await h.decide())
             calls_after_first = len(h.model.calls)
-            second = await h.resume(APPROVE)
+            second = await h.resume(await h.decide())
             assert first.status == second.status == "resolved"
             assert len(events_of(h.events(), "write_executed")) == 1
             assert len(events_of(h.events(), "approval")) == 1
             assert len(h.model.calls) == calls_after_first
             # a different decision on a finished thread executes nothing either
-            third = await h.resume(Decision(action="edit", edited_args={"text": "again"}))
+            third = await h.resume(await h.decide(action="edit", edited_args={"text": "again"}))
             assert third.status == "resolved"
             assert len(events_of(h.events(), "write_executed")) == 1
 
@@ -142,8 +141,8 @@ def test_pending_approval_survives_new_process(tmp_path):
         async with AsyncSqliteSaver.from_conn_string(str(db)) as saver:
             async with harness(tmp_path, [], batches=(), checkpointer=saver) as h:
                 assert len(await h.interrupts()) == 1
-                result = await h.resume(APPROVE)
-                again = await h.resume(APPROVE)
+                result = await h.resume(await h.decide())
+                again = await h.resume(await h.decide())
                 return result, again, h.events(), await h.state()
 
     key = asyncio.run(first_process())
@@ -185,7 +184,7 @@ def test_injected_ids_override_model_ids_in_executed_write(tmp_path):
             key = (await h.state())["pending"]["idempotency_key"]
             edited = {"amount": 30.0, "reason": "dup", "customer_id": "CUST-1002", "ticket_id": "TCK-0001",
                       "idempotency_key": "evil-key"}
-            result = await h.resume(Decision(action="edit", edited_args=edited))
+            result = await h.resume(await h.decide(action="edit", edited_args=edited))
             assert result.status == "resolved"
             writes = events_of(h.events(), "write_executed")
             assert len(writes) == 1
@@ -208,11 +207,11 @@ def test_approval_events_logged_for_each_action(tmp_path):
         ]
         async with harness(tmp_path, script) as h:
             await h.run()
-            r1 = await h.resume(Decision(action="reject", feedback="Use high priority."))
+            r1 = await h.resume(await h.decide(action="reject", feedback="Use high priority."))
             assert r1.status == "awaiting_approval" and r1.pending["tool"] == "create_ticket"
-            r2 = await h.resume(APPROVE)
+            r2 = await h.resume(await h.decide())
             assert r2.status == "awaiting_approval" and r2.pending["tool"] == "send_reply"
-            r3 = await h.resume(Decision(action="edit", edited_args={"text": "Edited reply."}, feedback="tone"))
+            r3 = await h.resume(await h.decide(action="edit", edited_args={"text": "Edited reply."}, feedback="tone"))
             assert r3.status == "resolved"
             approvals = events_of(h.events(), "approval")
             assert [(e["action"], e["tool"], e["tier"], e["edited"]) for e in approvals] == [
@@ -235,7 +234,7 @@ def test_approved_refund_saves_refund_issued_fact_for_that_customer_only(tmp_pat
         script = [ai(tool_call("issue_refund", "w1", amount=49.5, reason="duplicate charge")), ai(text="Refund issued.")]
         async with harness(tmp_path, script, structured=[model_fact]) as h:
             await h.run()
-            result = await h.resume(APPROVE)
+            result = await h.resume(await h.decide())
             assert result.status == "resolved"
             today = datetime.now(timezone.utc).date().isoformat()
             recalled = h.env.memory.recall("CUST-1001")
@@ -266,6 +265,7 @@ def test_interrupt_payload_carries_sources_draft_tier_and_risk(tmp_path):
             ]
             interrupts = await h.interrupts()
             assert len(interrupts) == 1 and interrupts[0].value == payload
+            assert payload["approval_id"] == (await h.state())["pending"]["idempotency_key"]
             assert (await h.state())["status"] == "awaiting_approval"
 
     asyncio.run(go())
@@ -277,7 +277,7 @@ def test_approved_create_ticket_returns_to_agent_and_plain_reply_resolves(tmp_pa
                   ai(text="I opened a follow-up ticket.")]
         async with harness(tmp_path, script) as h:
             await h.run()
-            result = await h.resume(APPROVE)
+            result = await h.resume(await h.decide())
             assert result.status == "resolved" and result.packet is None
             assert len(h.model.calls) == 2  # the agent ran again after the write
             st = await h.state()
@@ -309,7 +309,7 @@ def test_failed_write_after_retries_records_failure_and_blocks_write(tmp_path):
         script = [ai(search()), ai(reply()), ai(text="Could not send the reply.")]
         async with harness(tmp_path, script, sleep=sleep, toolbox_cls=MailDownToolBox) as h:
             await h.run()
-            await h.resume(APPROVE)
+            await h.resume(await h.decide())
             st = await h.state()
             assert sleep.sleeps == [1.0, 2.0]
             assert st["failure"] == {"tool": "send_reply", "error": "mail_down"}

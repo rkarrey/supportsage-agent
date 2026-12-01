@@ -8,22 +8,32 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .guards import validate_call
 
 REJECTED_MESSAGE = "Rejected by the reviewer: {feedback}"
 NO_FEEDBACK = "no feedback given"
+STALE_DECISION = "the decision is for a different or already-decided approval"
 
 
 class Decision(BaseModel):
+    """A reviewer's decision on one approval card. `approval_id` must be the card's id, so a stale or duplicated
+    decision can never be applied to a later proposal the reviewer has not seen."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    approval_id: str
     action: Literal["approve", "edit", "reject"]
     edited_args: dict | None = None
     feedback: str = ""
 
 
 def approval_payload(state: dict) -> dict:
-    """The approval card: the proposed tool and arguments, the draft, the cited sources, the risk reason and tier."""
+    """The approval card: the proposed tool and arguments, the draft, the cited sources, the risk reason and tier.
+
+    `approval_id` is the proposal's stored idempotency key, exposed as an opaque id that decisions must echo; it
+    is only compared, and the key used for execution is still read from state."""
     pending = state["pending"]
     sources, seen = [], set()
     for item in state.get("evidence") or []:
@@ -39,11 +49,14 @@ def approval_payload(state: dict) -> dict:
         "sources": sources,
         "risk_reason": pending["risk_reason"],
         "tier": pending["tier"],
+        "approval_id": pending["idempotency_key"],
     }
 
 
 def decision_error(pending: dict, decision: Decision, tools: list) -> str | None:
     """Why a decision cannot be applied to this pending write, or None when it can."""
+    if decision.approval_id != pending["idempotency_key"]:
+        return STALE_DECISION
     if decision.action != "edit":
         if decision.edited_args is not None:
             return f"edited_args is only allowed with action 'edit', not {decision.action!r}"

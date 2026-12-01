@@ -13,9 +13,8 @@ from tests.fakes import ScriptedChatModel, agent_env, tool_call
 TICKET = Ticket(ticket_id="TCK-9001", customer_id="CUST-1001", text="I was charged twice this month. Can you help?")
 THREAD = "thread-approval"
 NO_FACTS = {"facts": []}
-PAYLOAD_KEYS = {"tool", "args", "draft", "sources", "risk_reason", "tier"}
+PAYLOAD_KEYS = {"tool", "args", "draft", "sources", "risk_reason", "tier", "approval_id"}
 
-APPROVE = Decision(action="approve")
 
 
 class SleepRecorder:
@@ -54,6 +53,15 @@ async def harness(
         async def interrupts():
             return (await graph.aget_state(config)).interrupts
 
+        last_card = {"id": None}
+
+        async def decide(action="approve", edited_args=None, feedback=""):
+            """A decision bound to the card now awaiting approval (or the last card seen, once none is pending)."""
+            pending = await interrupts()
+            if pending:
+                last_card["id"] = pending[0].value["approval_id"]
+            return Decision(action=action, edited_args=edited_args, feedback=feedback, approval_id=last_card["id"] or "none")
+
         yield SimpleNamespace(
             env=env,
             graph=graph,
@@ -63,6 +71,7 @@ async def harness(
             settings=settings,
             state=state,
             interrupts=interrupts,
+            decide=decide,
             events=lambda: env.audit.read(),
         )
 
