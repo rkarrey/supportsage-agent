@@ -1,3 +1,4 @@
+import copy
 from types import SimpleNamespace
 
 import pytest
@@ -161,3 +162,38 @@ def test_refund_unknown_customer_or_ticket(env):
     r = env.tb.issue_refund("CUST-1001", "TCK-0", 10, "x", "b")
     assert (r.error, r.retryable) == ("not_found", False)
     assert env.tb.issue_refund("CUST-1001", "TCK-9001", 10, "x", "").error == "invalid_input"
+
+
+def test_unhashable_priority_is_invalid_input(env):
+    for p in (["low"], {"a": 1}):
+        r = env.tb.create_ticket("x", p, "kp")
+        assert (r.ok, r.error, r.retryable) == (False, "invalid_input", False)
+
+
+def test_mutating_returned_data_does_not_corrupt_cache(env):
+    calls = (
+        lambda: env.tb.search_kb("reset password"),
+        lambda: env.tb.get_account("CUST-1001"),
+        lambda: env.tb.get_ticket_history("CUST-1001"),
+    )
+    for call in calls:
+        for _ in range(2):  # first pass is a miss, second a hit
+            r = call()
+            snapshot = copy.deepcopy(r.data)
+            if isinstance(r.data, list):
+                r.data.append("junk")
+                r.data.clear()
+            else:
+                r.data["junk"] = 1
+                for v in list(r.data.values()):
+                    if isinstance(v, list):
+                        v.append("junk")
+            assert call().data == snapshot
+
+
+def test_same_key_dedupes_after_restart_with_fresh_audit_log(env):
+    env.tb.send_reply("TCK-9001", "hello", "k1")
+    restarted = ToolBox(env.settings, env.retr, AuditLog(env.audit.path))
+    again = restarted.send_reply("TCK-9001", "hello", "k1")
+    assert again.ok and again.data["duplicate"] is True
+    assert len(writes(AuditLog(env.audit.path))) == 1

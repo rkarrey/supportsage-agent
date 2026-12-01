@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import time
 import uuid
@@ -44,7 +45,7 @@ class ToolBox:
             key = normalize_query(query)
             cached = self._kb_cache.get(key)
             if cached is not None:
-                return ToolResult(ok=True, data=cached)
+                return ToolResult(ok=True, data=copy.deepcopy(cached))
             result = self.retriever.retrieve(query, mode="hybrid_rerank")
             passages = [
                 {"source_id": c.source_id, "text": c.text, "rerank_score": c.rerank_score} for c in result.chunks
@@ -52,7 +53,7 @@ class ToolBox:
             scores = [p["rerank_score"] for p in passages if p["rerank_score"] is not None]
             data = {"passages": passages, "best_rerank": max(scores) if scores else None}
             self._kb_cache.set(key, data)
-            return ToolResult(ok=True, data=data)
+            return ToolResult(ok=True, data=copy.deepcopy(data))
         except Exception as exc:  # no tool ever raises
             return _unexpected(exc)
 
@@ -69,7 +70,7 @@ class ToolBox:
                 if account is None:
                     return _fail("not_found")
                 self._read_cache.set(key, account)
-            return ToolResult(ok=True, data=account)
+            return ToolResult(ok=True, data=copy.deepcopy(account))
         except Exception as exc:
             return _unexpected(exc)
 
@@ -84,7 +85,7 @@ class ToolBox:
                     return _fail("not_found")
                 history = load_history(self.settings).get(customer_id, [])
                 self._read_cache.set(key, history)
-            return ToolResult(ok=True, data=history)
+            return ToolResult(ok=True, data=copy.deepcopy(history))
         except Exception as exc:
             return _unexpected(exc)
 
@@ -103,7 +104,7 @@ class ToolBox:
 
     def create_ticket(self, summary: str, priority: str, idempotency_key: str) -> ToolResult:
         try:
-            if _blank(idempotency_key) or _blank(summary) or priority not in PRIORITIES:
+            if _blank(idempotency_key) or _blank(summary) or not isinstance(priority, str) or priority not in PRIORITIES:
                 return _fail("invalid_input")
             new_id = f"NEW-{uuid.uuid4().hex[:8]}"
             return self._write(

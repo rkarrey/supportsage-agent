@@ -8,3 +8,8 @@ def test_refund_check_boundaries():
         assert refund_check(bad, 200.0) == "invalid"
     assert refund_check(200.0, 200.0) == "ok"
     assert refund_check(200.01, 200.0) == "over_limit"
+
+
+def test_refund_check_huge_int_is_over_limit():
+    assert refund_check(10**400, 200.0) == "over_limit"
+    assert refund_check(-(10**400), 200.0) == "invalid"
