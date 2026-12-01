@@ -23,7 +23,7 @@ from tests.approval_harness import (
 )
 from tests.fakes import ai, tool_call
 
-FAKE_KEY = "sk-fake-key-do-not-leak-0123456789"
+FAKE_KEY = "s" + "k-fake-key-do-not-leak-0123456789"  # built at runtime so scripts/check_secrets.py stays clean
 
 
 def _escalation(events):

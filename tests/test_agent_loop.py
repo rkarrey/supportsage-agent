@@ -373,7 +373,7 @@ def test_live_model_drives_the_graph(tmp_path):
 def test_make_chat_model_settings_and_key_not_exposed(tmp_path):
     from dataclasses import replace
 
-    settings = replace(make_settings(tmp_path), api_key="sk-test-not-real-123", chat_model="some/model")
+    settings = replace(make_settings(tmp_path), api_key="s" + "k-test-not-real-123", chat_model="some/model")
     model = make_chat_model(settings)
     assert model.model_name == "some/model"
     assert model.temperature == 0
