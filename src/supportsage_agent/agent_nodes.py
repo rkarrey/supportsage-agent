@@ -56,6 +56,7 @@ from .escalation import (
 )
 from .guards import WRITE_TOOLS, evidence_ok, inject_args, is_write, model_tool_specs, refund_check, search_allowed, validate_call
 from .handoff import build_packet
+from .metering import add_usage, structured_parts
 from .resilience import call_with_retry
 from .tool_loader import as_tool_result
 
@@ -96,8 +97,9 @@ class AgentNodes:
         if msg is None:  # the chat model is down after retries: error_fallback, never a guess
             fb = chat_fallback(exc, self.settings.api_key)
             return {"fallback": fb, "failure": {"tool": fb["tool"], "error": fb["error"]}}
+        metrics = add_usage(state.get("metrics"), msg)  # R16: token counts from the response's usage_metadata
         msg = bounded_tool_args(msg)  # the checkpointer cannot store ints beyond 64 bits
-        update: dict = {"messages": [msg]}
+        update: dict = {"messages": [msg], "metrics": metrics}
         if not (msg.tool_calls or msg.invalid_tool_calls):
             if state.get("failure") or state.get("blocked_writes"):  # R11: a failed write never resolves
                 update["escalation"] = escalation(WRITE_FAILED_REASON)
@@ -410,15 +412,21 @@ class AgentNodes:
             self.audit.append("memory_save_failed", ticket["ticket_id"], error=type(exc).__name__)
         if not any(isinstance(m, AIMessage) for m in state.get("messages") or []):
             return {}  # the agent never answered (paused before it ran, or the model is down): no model call
+        update: dict = {}
         try:
             allowed = {"preference"}  # the model never authors refund_issued (code does, above) or escalation_outcome
             outcome = f"Ticket outcome: {state.get('status')}. Agent's last answer: {state.get('best_guess') or 'none'}"
             prompt = [SystemMessage(MEMORY_PROMPT), HumanMessage(f"{TICKET_TEMPLATE.format(text=ticket['text'])}\n\n{outcome}")]
             method = getattr(self.settings, "structured_output_method", "json_schema")
-            raw = await self.model.with_structured_output(MemoryFacts, method=method).ainvoke(prompt)
-            for kind, text in facts(raw):
+            out = await self.model.with_structured_output(MemoryFacts, method=method, include_raw=True).ainvoke(prompt)
+            raw, parsed, error = structured_parts(out)
+            if raw is not None:  # R16: the extraction call's tokens, when the response exposes them
+                update["metrics"] = add_usage(state.get("metrics"), raw)
+            if error is not None:
+                raise error
+            for kind, text in facts(parsed):
                 if kind in allowed:
                     self.memory.save(ticket["customer_id"], kind, text)  # code rejects bad facts
         except Exception as exc:  # noqa: BLE001 - memory is best effort
             self.audit.append("memory_save_failed", ticket["ticket_id"], error=type(exc).__name__)
-        return {}
+        return update

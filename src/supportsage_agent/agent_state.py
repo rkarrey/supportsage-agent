@@ -54,6 +54,8 @@ class AgentState(TypedDict, total=False):
     best_guess: str | None
     status: str  # running | awaiting_approval | escalated | resolved
     packet: dict | None  # HandoffPacket.model_dump()
+    metrics: dict  # {node_seconds: {node: seconds}, tokens_in, tokens_out} (metering.py, R16)
+    started_at: float | None  # epoch seconds when run_ticket started the ticket (total time includes human waits)
 
 
 # ---- small helpers ----

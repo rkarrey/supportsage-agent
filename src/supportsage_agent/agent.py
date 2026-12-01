@@ -9,6 +9,8 @@ the approval card payload in `approval.py`.
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -28,12 +30,14 @@ from .approval import Decision, decision_error
 from .audit import AuditLog
 from .escalation import STEP_LIMIT_REASON, pause_refusal, record_reviewer_outcome, write_executed_event
 from .handoff import HandoffPacket
+from .metering import FINAL_STATUSES, empty_metrics, metered, record_finish
 
 __all__ = [
     "AgentResult", "AgentState", "Decision", "Ticket", "build_agent", "make_chat_model", "record_reviewer_outcome",
     "resume_ticket", "run_ticket",
 ]
 
+_LOG = logging.getLogger(__name__)
 _FINISH_STEPS = 10  # supersteps allowed to finish a thread after the step limit (escalate, save_memory)
 
 # The nodes (with their tools and audit log) of every graph built by build_agent, so run_ticket and
@@ -80,17 +84,20 @@ def build_agent(
     audit: AuditLog,
     checkpointer,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    clock: Callable[[], float] = time.time,
 ) -> CompiledStateGraph:
-    """Compile the agent graph. `sleep` is the retry backoff hook (tests pass a fake)."""
+    """Compile the agent graph. `sleep` is the retry backoff hook (tests pass a fake). `clock` returns epoch
+    seconds for a ticket's start and finish (total time); node durations use `time.perf_counter` with the default
+    clock, and the injected clock otherwise, so a test controls both."""
     n = AgentNodes(settings, model, tools, memory, control, audit, sleep)
+    n.clock = clock
+    timer = time.perf_counter if clock is time.time else clock
     g = StateGraph(AgentState)
-    g.add_node("recall_memory", n.recall_memory)
-    g.add_node("agent", n.agent)
-    g.add_node("tools", n.tools_node)
-    g.add_node("approval", n.approval)
-    g.add_node("error_fallback", n.error_fallback)
-    g.add_node("escalate", n.escalate)
-    g.add_node("save_memory", n.save_memory)
+    for name, node in (
+        ("recall_memory", n.recall_memory), ("agent", n.agent), ("tools", n.tools_node), ("approval", n.approval),
+        ("error_fallback", n.error_fallback), ("escalate", n.escalate), ("save_memory", n.save_memory),
+    ):
+        g.add_node(name, metered(name, node, timer))  # R16: per-node durations in state["metrics"]
     g.add_edge(START, "recall_memory")
     g.add_conditional_edges("recall_memory", n.route_after_recall, ["agent", "escalate"])
     g.add_conditional_edges("agent", n.route_after_agent, ["tools", "error_fallback", "escalate", "save_memory"])
@@ -104,7 +111,7 @@ def build_agent(
     return graph
 
 
-def initial_state(ticket: Ticket) -> AgentState:
+def initial_state(ticket: Ticket, started_at: float | None = None) -> AgentState:
     return {
         "messages": [HumanMessage(TICKET_TEMPLATE.format(text=ticket.text))],
         "ticket": ticket.model_dump(),
@@ -126,6 +133,8 @@ def initial_state(ticket: Ticket) -> AgentState:
         "best_guess": None,
         "status": "running",
         "packet": None,
+        "metrics": empty_metrics(),
+        "started_at": started_at,
     }
 
 
@@ -229,6 +238,18 @@ async def _finish_after_error(graph, config: dict, reason: str) -> AgentResult:
     return await _outcome(graph, config, None)
 
 
+async def _record_finish(graph, config: dict, nodes: AgentNodes) -> None:
+    """R16: write the ticket's one `ticket_finished` event once its thread reached a final status (guarded by the
+    audit log, so a replay or a later resume adds nothing). Best effort: a failure here never fails the ticket,
+    and the next resume of the thread records it."""
+    try:
+        values = (await graph.aget_state(config)).values
+        if values.get("status") in FINAL_STATUSES:
+            record_finish(nodes.audit, values, nodes.settings, nodes.clock())
+    except Exception as exc:  # noqa: BLE001 - metering never fails a ticket
+        _LOG.warning("ticket_finished not recorded: %s", type(exc).__name__)
+
+
 async def run_ticket(graph, ticket: Ticket, thread_id: str, settings) -> AgentResult:
     """Run one new ticket until it pauses for approval or ends. Blank ids and existing threads are rejected
     before anything runs (re-running a paused thread would discard its stored proposal)."""
@@ -240,8 +261,11 @@ async def run_ticket(graph, ticket: Ticket, thread_id: str, settings) -> AgentRe
     async with _thread_lock(graph, thread_id):
         if (await graph.aget_state(config)).values:
             raise ValueError(f"thread already exists: {thread_id!r}; use resume_ticket to continue it")
+        started_at = nodes.clock()
         nodes.audit.append("ticket_started", ticket.ticket_id, customer_id=ticket.customer_id)
-        return await _invoke(graph, initial_state(ticket), config, nodes.audit)
+        result = await _invoke(graph, initial_state(ticket, started_at), config, nodes.audit)
+        await _record_finish(graph, config, nodes)
+        return result
 
 
 async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> AgentResult:
@@ -270,6 +294,7 @@ async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> 
         if not snapshot.interrupts:
             if snapshot.values.get("status") not in ("resolved", "escalated"):
                 raise ValueError(f"thread {thread_id!r} is not awaiting approval and has no final outcome")
+            await _record_finish(graph, config, nodes)  # recovers a finish lost to a crash; never a second one
             return to_result(snapshot.values)
         pending = snapshot.values["pending"]
         error = decision_error(pending, decision, nodes.tools)
@@ -285,4 +310,6 @@ async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> 
         refusal = pause_refusal(decision.action, nodes.control, nodes.audit, pending["idempotency_key"])
         if refusal:
             raise ValueError(f"invalid approval decision: {refusal}")
-        return await _invoke(graph, Command(resume=decision.model_dump()), config, nodes.audit)
+        result = await _invoke(graph, Command(resume=decision.model_dump()), config, nodes.audit)
+        await _record_finish(graph, config, nodes)
+        return result
