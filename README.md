@@ -75,6 +75,8 @@ uv run streamlit run app/agent_app.py
 
 This opens the chat page (pick a customer, paste a ticket, run it, approve or reject cards, record the outcome of an escalation). The supervisor page (`app/pages/2_Supervisor.py`) appears in the Streamlit sidebar: it shows the pause switch, the four warning signals over the last 20 finished tickets, cost and latency, and recent runs with their tool traces. The app starts the MCP server itself as a child process and runs one warm-up search in the background after start, because the first search otherwise takes much longer.
 
+On the very first start the reranker downloads inside the MCP server process: wait a minute or two; if the first ticket escalates with a search timeout, run it again.
+
 Runtime files go to `data/audit/` (audit log) and `data/state/` (checkpoints, memory, pause flag). Both are git-ignored. Delete them for an empty start.
 
 ## Inspect the MCP server
