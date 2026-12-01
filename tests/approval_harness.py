@@ -38,7 +38,8 @@ async def harness(
     tmp_path, script, *, batches=([1.5, -0.5],), structured=None, checkpointer=None, sleep=None, ticket=TICKET,
     toolbox_cls=ToolBox, settings_overrides=None,
 ):
-    async with agent_env(tmp_path, [list(b) for b in batches], toolbox_cls=toolbox_cls) as env:
+    batches = [b if isinstance(b, BaseException) else list(b) for b in batches]  # an exception batch is raised
+    async with agent_env(tmp_path, batches, toolbox_cls=toolbox_cls) as env:
         settings = replace(env.settings, **(settings_overrides or {}))
         model = ScriptedChatModel(script, [NO_FACTS] * 3 if structured is None else structured)
         graph = build_agent(

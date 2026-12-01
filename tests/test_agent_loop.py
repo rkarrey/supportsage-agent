@@ -98,17 +98,8 @@ def test_fourth_search_is_refused(tmp_path):
     assert out.result.status == "awaiting_approval"
 
 
-def test_failed_searches_count_toward_cap_and_fourth_is_refused(tmp_path):
-    script = [ai(tool_call("search_kb", f"s{i}", query=f"q {i}")) for i in range(1, 5)] + [ai(text="unsure")]
-    sleep = SleepRecorder()
-    out = run(tmp_path, script, batches=[RuntimeError("index down")] * 9, sleep=sleep)
-    # three executed searches, three attempts each; the fourth never reaches the retriever
-    assert out.env.retriever.queries == ["q 1"] * 3 + ["q 2"] * 3 + ["q 3"] * 3
-    assert out.state["search_count"] == 3
-    assert out.state["best_rerank"] is None and out.state["evidence"] == []
-    refused = next(m for m in tool_messages(out.state) if m.tool_call_id == "s4")
-    assert refused.status == "error" and "limit" in refused.content
-    assert out.state["tool_trace"][-1]["error"] == "search_cap_reached"
+# A failed search after retries now ends the ticket through error_fallback (Task 12, R14), so several failed
+# searches in one ticket cannot happen; see test_agent_failures.test_failed_search_counts_toward_cap_and_escalates.
 
 
 def test_three_searches_in_one_message_at_count_two_run_only_one(tmp_path):

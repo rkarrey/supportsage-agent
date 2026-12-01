@@ -1,8 +1,9 @@
 """The SupportSage agent graph (spec section 5): recall_memory -> agent <-> tools -> approval | escalate -> save_memory.
 
 Public entry points: `Ticket`, `AgentResult`, `Decision`, `make_chat_model`, `build_agent`, `run_ticket`,
-`resume_ticket`. The nodes and the graph state live in `agent_nodes.py`; the decision model and the approval
-card payload live in `approval.py`.
+`resume_ticket`, `record_reviewer_outcome`. The nodes live in `agent_nodes.py`, the graph state and pure helpers
+in `agent_state.py`, the failure, control and escalation rules in `escalation.py`, and the decision model and
+the approval card payload in `approval.py`.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from weakref import WeakKeyDictionary
 
 from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
+from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
@@ -24,11 +26,15 @@ from .agent_nodes import AgentNodes, AgentState
 from .agent_prompts import TICKET_TEMPLATE
 from .approval import Decision, decision_error
 from .audit import AuditLog
+from .escalation import STEP_LIMIT_REASON, record_reviewer_outcome
 from .handoff import HandoffPacket
 
 __all__ = [
-    "AgentResult", "AgentState", "Decision", "Ticket", "build_agent", "make_chat_model", "resume_ticket", "run_ticket"
+    "AgentResult", "AgentState", "Decision", "Ticket", "build_agent", "make_chat_model", "record_reviewer_outcome",
+    "resume_ticket", "run_ticket",
 ]
+
+_FINISH_STEPS = 10  # supersteps allowed to finish a thread after the step limit (escalate, save_memory)
 
 # The nodes (with their tools and audit log) of every graph built by build_agent, so run_ticket and
 # resume_ticket use the same AuditLog and tool schemas the graph was built with.
@@ -82,13 +88,15 @@ def build_agent(
     g.add_node("agent", n.agent)
     g.add_node("tools", n.tools_node)
     g.add_node("approval", n.approval)
+    g.add_node("error_fallback", n.error_fallback)
     g.add_node("escalate", n.escalate)
     g.add_node("save_memory", n.save_memory)
     g.add_edge(START, "recall_memory")
-    g.add_edge("recall_memory", "agent")
-    g.add_conditional_edges("agent", n.route_after_agent, ["tools", "escalate", "save_memory"])
-    g.add_conditional_edges("tools", n.route_after_tools, ["agent", "approval", "escalate"])
-    g.add_conditional_edges("approval", n.route_after_approval, ["agent", "save_memory"])
+    g.add_conditional_edges("recall_memory", n.route_after_recall, ["agent", "escalate"])
+    g.add_conditional_edges("agent", n.route_after_agent, ["tools", "error_fallback", "escalate", "save_memory"])
+    g.add_conditional_edges("tools", n.route_after_tools, ["agent", "approval", "error_fallback", "escalate"])
+    g.add_conditional_edges("approval", n.route_after_approval, ["agent", "error_fallback", "save_memory"])
+    g.add_edge("error_fallback", "escalate")
     g.add_edge("escalate", "save_memory")
     g.add_edge("save_memory", END)
     graph = g.compile(checkpointer=checkpointer)
@@ -111,7 +119,9 @@ def initial_state(ticket: Ticket) -> AgentState:
         "escalation": None,
         "invalid_calls": 0,
         "failure": None,
+        "fallback": None,
         "blocked_writes": [],
+        "unresolved_notes": [],
         "best_guess": None,
         "status": "running",
         "packet": None,
@@ -171,6 +181,30 @@ async def _outcome(graph, config: dict, final) -> AgentResult:
     return to_result(snapshot.values)
 
 
+async def _invoke(graph, value, config: dict) -> AgentResult:
+    """Run the graph; hitting the step limit escalates from the last checkpoint instead of raising."""
+    try:
+        final = await graph.ainvoke(value, config)
+    except GraphRecursionError:
+        return await _escalate_step_limit(graph, config)
+    return await _outcome(graph, config, final)
+
+
+async def _escalate_step_limit(graph, config: dict) -> AgentResult:
+    """Write the escalation into the thread as if `error_fallback` had produced it, then let the real `escalate`
+    and `save_memory` nodes finish the thread. The thread then holds a final `escalated` state like any other, so
+    a later resume returns the stored outcome, and the one audit `escalation` event comes from the escalate node.
+    A thread that had already reached a final status only has its remaining nodes run (no second escalation)."""
+    snapshot = await graph.aget_state(config)
+    if snapshot.values.get("status") not in ("resolved", "escalated"):
+        update = {"escalation": {"reason": STEP_LIMIT_REASON, "low_confidence": False}, "pending": None}
+        await graph.aupdate_state(config, update, as_node="error_fallback")
+    finish = {**config, "recursion_limit": _FINISH_STEPS}
+    if (await graph.aget_state(finish)).next:
+        await graph.ainvoke(None, finish)
+    return await _outcome(graph, config, None)
+
+
 async def run_ticket(graph, ticket: Ticket, thread_id: str, settings) -> AgentResult:
     """Run one new ticket until it pauses for approval or ends. Blank ids and existing threads are rejected
     before anything runs (re-running a paused thread would discard its stored proposal)."""
@@ -183,8 +217,7 @@ async def run_ticket(graph, ticket: Ticket, thread_id: str, settings) -> AgentRe
         if (await graph.aget_state(config)).values:
             raise ValueError(f"thread already exists: {thread_id!r}; use resume_ticket to continue it")
         nodes.audit.append("ticket_started", ticket.ticket_id, customer_id=ticket.customer_id)
-        final = await graph.ainvoke(initial_state(ticket), config)
-        return await _outcome(graph, config, final)
+        return await _invoke(graph, initial_state(ticket), config)
 
 
 async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> AgentResult:
@@ -220,5 +253,4 @@ async def resume_ticket(graph, thread_id: str, decision: Decision, settings) -> 
                 "the proposed write already executed before an interruption; it cannot be rejected now. "
                 "Resume with the decision that was applied (approve, or the same edit)."
             )
-        final = await graph.ainvoke(Command(resume=decision.model_dump()), config)
-        return await _outcome(graph, config, final)
+        return await _invoke(graph, Command(resume=decision.model_dump()), config)

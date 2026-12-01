@@ -23,7 +23,8 @@ from supportsage_agent.toolbox import ToolBox
 
 
 class ScriptedChatModel(BaseChatModel):
-    """Replays scripted AIMessages in order. `bind_tools` returns itself and records the specs.
+    """Replays scripted AIMessages in order (an item that is an exception is raised instead). `bind_tools`
+    returns itself and records the specs.
 
     `with_structured_output` returns a runnable yielding the next item of `structured`; an item that is
     an exception is raised instead. Every message list the model receives is recorded in `calls`.
@@ -50,7 +51,10 @@ class ScriptedChatModel(BaseChatModel):
         self.calls.append(list(messages))
         if not self.script:
             raise AssertionError("ScriptedChatModel: script exhausted")
-        msg = self.script.pop(0).model_copy(deep=True)
+        item = self.script.pop(0)
+        if isinstance(item, BaseException):  # a scripted model failure (for example the provider is down)
+            raise item
+        msg = item.model_copy(deep=True)
         return ChatResult(generations=[ChatGeneration(message=msg)])
 
     def with_structured_output(self, schema, **kwargs):  # type: ignore[override]
