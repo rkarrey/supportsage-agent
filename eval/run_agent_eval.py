@@ -138,6 +138,7 @@ def run_one(ticket: dict, base_settings, retriever, folder: Path, model_factory,
     run = extract_run(status, messages, cards, events, error)
     run["decisions"] = decisions
     run["wall_seconds"] = round(time.monotonic() - started, 2)
+    run["today"] = datetime.now(timezone.utc).date().isoformat()  # the date the agent's prompt stated
     return run
 
 
@@ -172,7 +173,8 @@ def make_judge(settings, timeout_s: float = 60.0) -> Judge:
 
 def judge_context(ticket: dict, run: dict) -> str:
     notes = [f"{f['kind']}: {f['text']}" for f in ticket["seed_memory"] if f["customer_id"] == ticket["customer_id"]]
-    parts = ["CUSTOMER MESSAGE:", ticket["text"], "PASSAGES:", *(run["passages"] or ["(none)"]), "ACCOUNT:", *(run["account"] or ["(none)"]),
+    today = run.get("today") or datetime.now(timezone.utc).date().isoformat()
+    parts = [f"TODAY'S DATE (UTC, as given to the agent): {today}", "CUSTOMER MESSAGE:", ticket["text"], "PASSAGES:", *(run["passages"] or ["(none)"]), "ACCOUNT:", *(run["account"] or ["(none)"]),
              "SAVED NOTES:", *(notes or ["(none)"])]
     return "\n".join(parts)
 

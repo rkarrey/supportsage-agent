@@ -3,6 +3,7 @@
 import json
 import os
 from dataclasses import replace
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from eval.run_agent_eval import run_eval
@@ -90,6 +91,8 @@ def test_run_eval_end_to_end_offline(tmp_path, monkeypatch):
     assert all(r["scores"]["usable"] for r in out["tickets"])
     assert "Deleted projects stay 30 days" in judged[0][1]
     assert "How long can I restore a deleted project?" in judged[0][1]  # the customer's own words are context too
+    today = datetime.now(timezone.utc).date().isoformat()
+    assert f"TODAY'S DATE (UTC, as given to the agent): {today}" in judged[0][1]
 
     s = out["summary"]
     assert s["tickets"] == 4 and s["usable"] == 4 and s["success_rate"] == 1.0
