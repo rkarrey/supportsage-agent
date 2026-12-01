@@ -255,3 +255,29 @@ def test_evidence_ok_rejects_nan_and_non_numbers():
     assert evidence_ok(math.nan) is False
     assert evidence_ok("1.0") is False
     assert evidence_ok(True) is False
+
+
+def test_guards_against_real_mcp_stdio_tools(tmp_path):
+    """The stdio server's tools carry dict schemas (amount is title-only); guards must handle them."""
+    import json
+
+    settings = replace(Settings(), audit_path=tmp_path / "audit.jsonl")
+
+    async def go():
+        async with open_tools(settings) as ts:
+            return list(ts)
+
+    real = asyncio.run(go())
+    assert all(isinstance(t.args_schema, dict) for t in real)
+    specs = model_tool_specs(real)
+    assert {s["function"]["name"]: set(s["function"]["parameters"]["properties"]) for s in specs} == EXPECTED_VISIBLE
+    refund = next(s for s in specs if s["function"]["name"] == "issue_refund")["function"]["parameters"]
+    assert refund["properties"]["amount"]["type"] == "number"
+    assert set(refund["required"]) == {"amount", "reason"}
+    text = json.dumps(specs)
+    for name in INJECTED:
+        assert name not in text
+    assert validate_call(_call("issue_refund", amount=25.5, reason="late"), real) is None
+    assert validate_call(_call("issue_refund", amount="lots", reason="late"), real)
+    assert validate_call(_call("issue_refund", reason="late"), real)
+    assert validate_call(_call("get_account", customer_id="CUST-9"), real) is None
