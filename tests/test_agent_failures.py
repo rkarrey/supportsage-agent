@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-import time
+import threading
+from contextlib import contextmanager
 
 import pytest
 from langchain_core.messages import HumanMessage
@@ -161,62 +162,89 @@ def test_failed_write_is_not_reproposed_and_packet_says_not_executed(tmp_path):
     asyncio.run(go())
 
 
+BLOCK_S = 30.0  # upper bound on a held attempt; every test opens its gate when it ends, so none waits this long
+WRITE_TIMEOUT_S = 1.0  # generous: a step that must finish within one attempt has about a second to spare
+
+
+@contextmanager
+def gated(cls):
+    """A fresh gate (threading.Event) that `cls` holds its attempts on. While it is shut, a held attempt cannot
+    return, so it always times out. Use it inside the event loop: it opens on exit, before `asyncio.run` waits for
+    the executor's tool threads."""
+    cls.gate = threading.Event()
+    cls.calls = 0
+    try:
+        yield cls
+    finally:
+        cls.gate.set()
+
+
 class TimesOutNeverWrites(ToolBox):
+    gate = threading.Event()
+
     def send_reply(self, ticket_id, text, idempotency_key):
-        time.sleep(0.2)
+        type(self).gate.wait(BLOCK_S)  # held until the test ends: every attempt times out
         return ToolResult(ok=False, error="never reached", retryable=True)
 
 
 class TimesOutAfterWriting(ToolBox):
+    gate = threading.Event()
+
     def send_reply(self, ticket_id, text, idempotency_key):
         result = super().send_reply(ticket_id, text, idempotency_key)
-        time.sleep(0.2)  # the write is recorded, but the answer never arrives in time
+        type(self).gate.wait(BLOCK_S)  # the write is recorded, but the answer never arrives in time
         return result
 
 
 def test_write_timeout_without_execution_says_outcome_unknown(tmp_path):
     async def go():
-        over = {"timeout_write_s": 0.05}
-        async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutNeverWrites,
-                           settings_overrides=over) as h:
-            await h.run()
-            result = await h.resume(await h.decide())
-            assert result.status == "escalated"
-            assert result.packet.reason == "send_reply failed after retries: timeout"
-            notes = " ".join(result.packet.unresolved)
-            assert "UNKNOWN" in notes and "may have executed" in notes
-            assert "write not executed: send_reply" not in result.packet.unresolved
+        with gated(TimesOutNeverWrites):  # opened before the loop closes, so no tool thread is waited on
+            over = {"timeout_write_s": 0.05}  # the attempts are held, so a short timeout cannot be missed
+            async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutNeverWrites,
+                               settings_overrides=over) as h:
+                await h.run()
+                result = await h.resume(await h.decide())
+                assert result.status == "escalated"
+                assert result.packet.reason == "send_reply failed after retries: timeout"
+                notes = " ".join(result.packet.unresolved)
+                assert "UNKNOWN" in notes and "may have executed" in notes
+                assert "write not executed: send_reply" not in result.packet.unresolved
 
     asyncio.run(go())
 
 
 def test_write_timeout_that_actually_executed_says_executed(tmp_path):
     async def go():
-        over = {"timeout_write_s": 0.05}
-        async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutAfterWriting,
-                           settings_overrides=over) as h:
-            await h.run()
-            result = await h.resume(await h.decide())
-            st = await h.state()
-            assert len(events_of(h.events(), "write_executed")) == 1
-            assert result.status == "escalated"
-            notes = " ".join(result.packet.unresolved)
-            assert "executed" in notes and "UNKNOWN" not in notes
-            assert "write not executed: send_reply" not in result.packet.unresolved
-            assert st["executed_writes"][0]["tool"] == "send_reply"
+        with gated(TimesOutAfterWriting):  # opened before the loop closes, so no tool thread is waited on
+            # the first attempt's write must be recorded within its timeout, so the timeout is generous
+            over = {"timeout_write_s": WRITE_TIMEOUT_S}
+            async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutAfterWriting,
+                               settings_overrides=over) as h:
+                await h.run()
+                result = await h.resume(await h.decide())
+                st = await h.state()
+                assert len(events_of(h.events(), "write_executed")) == 1
+                assert result.status == "escalated"
+                assert result.packet.reason == "send_reply failed after retries: timeout"
+                notes = " ".join(result.packet.unresolved)
+                assert "executed" in notes and "UNKNOWN" not in notes
+                assert "write not executed: send_reply" not in result.packet.unresolved
+                assert st["executed_writes"][0]["tool"] == "send_reply"
 
     asyncio.run(go())
 
 
 class TimesOutThenUnavailable(ToolBox):
-    """Attempt 1 times out (it may still be running); the retries answer `unavailable`."""
+    """Attempt 1 is held until the test ends, so it times out (and may still be running); the retries answer
+    `unavailable` at once."""
 
     calls = 0
+    gate = threading.Event()
 
     def send_reply(self, ticket_id, text, idempotency_key):
         type(self).calls += 1
         if type(self).calls == 1:
-            time.sleep(0.2)
+            type(self).gate.wait(BLOCK_S)
         return ToolResult(ok=False, error="unavailable", retryable=True)
 
 
@@ -229,18 +257,18 @@ class WritesThenReportsError(ToolBox):
 
 
 def test_write_with_a_timeout_on_any_attempt_says_outcome_unknown(tmp_path):
-    TimesOutThenUnavailable.calls = 0
-
     async def go():
-        async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutThenUnavailable,
-                           settings_overrides={"timeout_write_s": 0.05}) as h:
-            await h.run()
-            result = await h.resume(await h.decide())
-            assert TimesOutThenUnavailable.calls == 3
-            assert result.packet.reason == "send_reply failed after retries: unavailable"
-            notes = " ".join(result.packet.unresolved)
-            assert "UNKNOWN" in notes and "may have executed" in notes
-            assert "write not executed: send_reply" not in result.packet.unresolved
+        with gated(TimesOutThenUnavailable):  # opened before the loop closes, so no tool thread is waited on
+            # the retries must answer within their timeout, so it is generous; attempt 1 is held and always times out
+            async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutThenUnavailable,
+                               settings_overrides={"timeout_write_s": WRITE_TIMEOUT_S}) as h:
+                await h.run()
+                result = await h.resume(await h.decide())
+                assert TimesOutThenUnavailable.calls == 3
+                assert result.packet.reason == "send_reply failed after retries: unavailable"
+                notes = " ".join(result.packet.unresolved)
+                assert "UNKNOWN" in notes and "may have executed" in notes
+                assert "write not executed: send_reply" not in result.packet.unresolved
 
     asyncio.run(go())
 

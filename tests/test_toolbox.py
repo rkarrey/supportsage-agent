@@ -1,5 +1,5 @@
 import copy
-import time
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -229,25 +229,36 @@ def test_duplicate_only_for_identical_tool_and_args_and_reports_no_args(env):
 
 
 class SlowFirstWrite(ToolBox):
-    """The first write's side effect takes a while, as a slow mail server would."""
+    """The first write's side effect is held until the second call has arrived, so the two calls always overlap
+    (a slow mail server); the second then waits on the write lock and finds the first one's write."""
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.performed = 0
+        self.entered = 0
+        self.both_in = threading.Event()
+        self._count = threading.Lock()
+
+    def send_reply(self, ticket_id, text, idempotency_key):
+        with self._count:
+            self.entered += 1
+            if self.entered == 2:
+                self.both_in.set()
+        return super().send_reply(ticket_id, text, idempotency_key)
 
     def _perform(self, tool, ticket_id, args):
         self.performed += 1
         if self.performed == 1:
-            time.sleep(0.2)
+            assert self.both_in.wait(30.0), "the second call never arrived"
 
 
 def test_concurrent_writes_with_one_key_execute_once(env):
     tb = SlowFirstWrite(env.settings, env.retr, env.audit)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(tb.send_reply, "TCK-9001", "hello", "k1")
-        time.sleep(0.05)  # the second call arrives while the first is still sending
         second = pool.submit(tb.send_reply, "TCK-9001", "hello", "k1")
-        results = [first.result(), second.result()]
+        results = [first.result(timeout=60), second.result(timeout=60)]
+    assert tb.entered == 2
     assert all(r.ok for r in results)
     assert sorted(r.data["duplicate"] for r in results) == [False, True]
     assert tb.performed == 1

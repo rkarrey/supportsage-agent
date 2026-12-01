@@ -295,7 +295,7 @@ def test_step_limit_keeps_the_real_escalation_when_one_is_under_way(tmp_path, mo
 def test_step_limit_during_resume_after_timed_out_write_keeps_the_write_outcome(tmp_path, monkeypatch):
     """Measured on LangGraph 1.2.24: a resume does not count the resumed approval step, so step_limit=1 lets
     approval, error_fallback and escalate run and lands before save_memory. The write outcome must survive."""
-    from tests.test_agent_failures import TimesOutAfterWriting
+    from tests.test_agent_failures import WRITE_TIMEOUT_S, TimesOutAfterWriting, gated
     import supportsage_agent.agent as agent_mod
 
     seen = []
@@ -308,16 +308,18 @@ def test_step_limit_during_resume_after_timed_out_write_keeps_the_write_outcome(
     monkeypatch.setattr(agent_mod, "_finish_after_error", traced)
 
     async def go():
-        async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutAfterWriting,
-                           settings_overrides={"timeout_write_s": 0.05}) as h:
-            await h.run()
-            # only the resume gets step_limit=1: the limit lands right after the approval node
-            result = await resume_ticket(h.graph, THREAD, await h.decide(), replace(h.settings, step_limit=1))
-            assert seen == [("save_memory",)]
-            assert result.packet.reason == "send_reply failed after retries: timeout"
-            assert "write not executed: send_reply" not in result.packet.unresolved
-            assert any("executed" in u and "UNKNOWN" not in u for u in result.packet.unresolved)
-            assert len(events_of(h.events(), "error_fallback")) == 1
+        with gated(TimesOutAfterWriting):  # opened before the loop closes, so no tool thread is waited on
+            # the first attempt's write must be recorded within its timeout, so the timeout is generous
+            async with harness(tmp_path, [ai(search()), ai(reply())], toolbox_cls=TimesOutAfterWriting,
+                               settings_overrides={"timeout_write_s": WRITE_TIMEOUT_S}) as h:
+                await h.run()
+                # only the resume gets step_limit=1: the limit lands right after the approval node
+                result = await resume_ticket(h.graph, THREAD, await h.decide(), replace(h.settings, step_limit=1))
+                assert seen == [("save_memory",)]
+                assert result.packet.reason == "send_reply failed after retries: timeout"
+                assert "write not executed: send_reply" not in result.packet.unresolved
+                assert any("executed" in u and "UNKNOWN" not in u for u in result.packet.unresolved)
+                assert len(events_of(h.events(), "error_fallback")) == 1
 
     asyncio.run(go())
 

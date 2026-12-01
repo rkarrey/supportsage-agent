@@ -1,7 +1,7 @@
 """Task 11: resume_ticket and run_ticket safety (validation before resuming, stored outcomes, thread reuse)."""
 
 import asyncio
-import time
+import threading
 from contextlib import asynccontextmanager
 from dataclasses import replace
 
@@ -157,26 +157,38 @@ def test_concurrent_resumes_apply_exactly_one_decision(tmp_path, second):
 
 
 class SlowFirstWrite(ToolBox):
-    """The first write's side effect outlasts the write timeout; the retry arrives with the same key."""
+    """The first write's side effect outlasts the write timeout: it is held until the retry (same key) arrives,
+    then finishes, so the retry finds it under the write lock. Deterministic: the first attempt cannot return
+    before the retry starts, and the retry has the whole (generous) timeout to finish."""
 
     performed = 0
+    entered = 0
+    retry_started = threading.Event()
+
+    def send_reply(self, ticket_id, text, idempotency_key):
+        type(self).entered += 1
+        if type(self).entered == 2:
+            type(self).retry_started.set()  # the retry is here: let the first attempt finish its write
+        return super().send_reply(ticket_id, text, idempotency_key)
 
     def _perform(self, tool, ticket_id, args):
         type(self).performed += 1
         if type(self).performed == 1:
-            time.sleep(0.3)
+            assert type(self).retry_started.wait(30.0), "the retry never started"
 
 
 def test_write_retry_after_timeout_executes_once(tmp_path):
-    SlowFirstWrite.performed = 0
+    SlowFirstWrite.performed = SlowFirstWrite.entered = 0
+    SlowFirstWrite.retry_started = threading.Event()
 
     async def go():
         async with harness(
-            tmp_path, [ai(search()), ai(reply())], toolbox_cls=SlowFirstWrite, settings_overrides={"timeout_write_s": 0.2}
+            tmp_path, [ai(search()), ai(reply())], toolbox_cls=SlowFirstWrite, settings_overrides={"timeout_write_s": 1.0}
         ) as h:
             await h.run()
             result = await h.resume(await h.decide())
             st = await h.state()
+            assert SlowFirstWrite.entered == 2  # the first attempt timed out while held; the retry ran
             assert len(events_of(h.events(), "write_executed")) == 1
             assert SlowFirstWrite.performed == 1
             trace = [t for t in st["tool_trace"] if t["name"] == "send_reply"][-1]
@@ -185,7 +197,10 @@ def test_write_retry_after_timeout_executes_once(tmp_path):
             assert result.status == "resolved"
             assert_messages_valid(st)
 
-    asyncio.run(go())
+    try:
+        asyncio.run(go())
+    finally:
+        SlowFirstWrite.retry_started.set()
 
 
 class Crash(BaseException):
