@@ -22,3 +22,4 @@ data/audit/
 
 # Local build/process notes
 .superpowers/
+data/state/
