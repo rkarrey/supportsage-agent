@@ -29,3 +29,4 @@
 - **Audit `escalation` event** carries the full packet as well as `reason` and `low_confidence` (spec 5.3: the same data is saved to the audit log).
 - **Any failed read is recorded in `failure`**, including non-retryable ones such as `not_found`; Task 12 decides which failures route to `error_fallback`.
 - **Live smoke** (`test_live_model_drives_the_graph`, `@pytest.mark.live`, stub retrieval): the real model called `get_account`, searched twice and proposed `send_reply`; the run ended `awaiting_approval`.
+- **Fix round 1: the search cap counts executed calls.** `search_count` now goes up for every `search_kb` call that actually runs, whether it succeeds or fails after retries. A call refused by the cap or rejected by validation does not count. `best_rerank` and `evidence` still change only on success. If every search fails, a reply proposal escalates with "no evidence retrieved: the searches returned no scored passages".

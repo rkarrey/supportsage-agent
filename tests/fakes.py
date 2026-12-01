@@ -75,15 +75,20 @@ def ai(*calls: dict, text: str = "") -> AIMessage:
 
 
 class StubRetriever:
-    """Returns one batch of chunks per call, in order; each batch is a list of rerank scores."""
+    """Returns one batch of chunks per call, in order; each batch is a list of rerank scores.
 
-    def __init__(self, batches: list[list[Any]] | None = None):
+    A batch that is an exception is raised instead (the ToolBox turns it into a retryable failure).
+    """
+
+    def __init__(self, batches: list[Any] | None = None):
         self.batches = list(batches or [])
         self.queries: list[str] = []
 
     def retrieve(self, query: str, mode: str = "hybrid_rerank"):
         self.queries.append(query)
         scores = self.batches.pop(0) if self.batches else []
+        if isinstance(scores, BaseException):
+            raise scores
         n = len(self.queries)
         chunks = [
             SimpleNamespace(source_id=f"kb-{n}-{i}", text=f"passage {n}.{i}", rerank_score=s)

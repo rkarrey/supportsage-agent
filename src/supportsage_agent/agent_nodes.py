@@ -229,6 +229,8 @@ class AgentNodes:
         )
         self.audit.append("tool_call", ticket["ticket_id"], name=name, ok=result.ok, attempts=attempts, error=result.error)
         upd["tool_trace"].append({"name": name, "args": dict(args), "ok": result.ok, "error": result.error, "attempts": attempts})
+        if name == "search_kb":
+            upd["search_count"] += 1  # every executed search counts toward the cap, failed or not
         if not result.ok:
             upd["failure"] = {"tool": name, "error": result.error}
             text = f"Tool {name} failed after {attempts} attempt(s): {result.error}"
@@ -241,7 +243,7 @@ class AgentNodes:
 
     @staticmethod
     def _record_search(upd: dict, data: Any) -> None:
-        upd["search_count"] += 1
+        """Evidence and best_rerank from a successful search (the count is kept in `_run_read`)."""
         data = data if isinstance(data, dict) else {}
         passages = data.get("passages") if isinstance(data.get("passages"), list) else []
         scores = [_finite_float(data.get("best_rerank")), upd["best_rerank"]]

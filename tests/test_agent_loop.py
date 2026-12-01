@@ -96,6 +96,50 @@ def test_fourth_search_is_refused(tmp_path):
     assert out.result.status == "awaiting_approval"
 
 
+def test_failed_searches_count_toward_cap_and_fourth_is_refused(tmp_path):
+    script = [ai(tool_call("search_kb", f"s{i}", query=f"q {i}")) for i in range(1, 5)] + [ai(text="unsure")]
+    sleep = SleepRecorder()
+    out = run(tmp_path, script, batches=[RuntimeError("index down")] * 9, sleep=sleep)
+    # three executed searches, three attempts each; the fourth never reaches the retriever
+    assert out.env.retriever.queries == ["q 1"] * 3 + ["q 2"] * 3 + ["q 3"] * 3
+    assert out.state["search_count"] == 3
+    assert out.state["best_rerank"] is None and out.state["evidence"] == []
+    refused = next(m for m in tool_messages(out.state) if m.tool_call_id == "s4")
+    assert refused.status == "error" and "limit" in refused.content
+    assert out.state["tool_trace"][-1]["error"] == "search_cap_reached"
+
+
+def test_three_searches_in_one_message_at_count_two_run_only_one(tmp_path):
+    script = [
+        ai(tool_call("search_kb", "s1", query="a")),
+        ai(tool_call("search_kb", "s2", query="b")),
+        ai(tool_call("search_kb", "s3", query="c"), tool_call("search_kb", "s4", query="d"),
+           tool_call("search_kb", "s5", query="e")),
+        ai(reply()),
+    ]
+    out = run(tmp_path, script, batches=[[0.1], [0.2], [0.3], [0.4], [0.5]])
+    assert out.env.retriever.queries == ["a", "b", "c"]
+    assert out.state["search_count"] == 3
+    assert out.state["best_rerank"] == 0.3
+    msgs = {m.tool_call_id: m for m in tool_messages(out.state)}
+    assert msgs["s3"].status == "success"
+    assert msgs["s4"].status == "error" and msgs["s5"].status == "error"
+    assert [t["error"] for t in out.state["tool_trace"][-2:]] == ["search_cap_reached"] * 2
+
+
+def test_invalid_search_does_not_count_toward_cap(tmp_path):
+    script = [
+        ai(tool_call("search_kb", "bad", wrong="x")),
+        ai(tool_call("search_kb", "s1", query="a")),
+        ai(tool_call("search_kb", "s2", query="b")),
+        ai(tool_call("search_kb", "s3", query="c")),
+        ai(reply()),
+    ]
+    out = run(tmp_path, script, batches=[[0.1], [0.2], [0.3]])
+    assert out.env.retriever.queries == ["a", "b", "c"]
+    assert out.state["search_count"] == 3 and out.state["invalid_calls"] == 1
+
+
 def test_best_rerank_is_max_across_searches(tmp_path):
     script = [
         ai(tool_call("search_kb", "s1", query="first")),
