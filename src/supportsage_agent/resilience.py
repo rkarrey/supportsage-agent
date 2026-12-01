@@ -34,6 +34,9 @@ async def call_with_retry(
             message = str(exc)[:_MAX_ERROR_CHARS]
             result = ToolResult(ok=False, error=f"{type(exc).__name__}: {message}", retryable=True)
 
+        if not isinstance(result, ToolResult):
+            result = ToolResult(ok=False, error=f"InvalidResult: {type(result).__name__}", retryable=False)
+
         if result.ok or not result.retryable:
             return result, attempt + 1
         if attempt < max_attempts - 1 and backoff_s:

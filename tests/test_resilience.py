@@ -123,3 +123,18 @@ def test_long_exception_message_truncated_to_200():
     result, _ = run(scripted(RuntimeError("x" * 500)), retries=0, sleep=Recorder())
     assert result.error == "RuntimeError: " + "x" * 200
     assert result.ok is False and result.retryable is True
+
+
+@pytest.mark.parametrize("bad", [None, {"ok": True}, "text"])
+def test_non_toolresult_return_is_non_retryable_failure(bad):
+    rec = Recorder()
+    result, attempts = run(scripted(bad), sleep=rec)
+    assert result == ToolResult(ok=False, error=f"InvalidResult: {type(bad).__name__}", retryable=False)
+    assert attempts == 1 and rec.sleeps == []
+
+
+def test_retryable_failure_then_invalid_result_stops_at_two_attempts():
+    rec = Recorder()
+    result, attempts = run(scripted(FAIL, None), sleep=rec)
+    assert result == ToolResult(ok=False, error="InvalidResult: NoneType", retryable=False)
+    assert attempts == 2 and rec.sleeps == [1.0]
